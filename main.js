@@ -317,6 +317,25 @@ function remoteHandler(req, res) {
   if (!pinOk(given)) { noteFail(ip); return send(401, 'Wrong code'); }
   remote.fails.delete(ip);
   if (req.method === 'GET' && url.pathname === '/ping') return send(200, 'ok');
+  if (req.method === 'GET' && url.pathname === '/api/q') {
+    const args = Object.fromEntries(url.searchParams.entries()); delete args.pin;
+    const t = String(args.t || ''); delete args.t;
+    return askRenderer(t, args).then(data => send(data == null ? 404 : 200, JSON.stringify(data == null ? { error: 'Not found' } : data), 'application/json; charset=utf-8'));
+  }
+  if (req.method === 'GET' && url.pathname === '/thumb') {
+    return slideThumb(url.searchParams.get('pid'), +url.searchParams.get('k') || 0).then(buf => {
+      if (!buf) return send(404, '');
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400', 'Content-Length': buf.length }); res.end(buf);
+    }).catch(() => send(500, ''));
+  }
+  if (req.method === 'GET' && url.pathname === '/mthumb') {
+    return askRenderer('mthumb', { id: url.searchParams.get('id') }).then(d => {
+      const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(String(d || ''));
+      if (!m) return send(404, '');
+      const buf = Buffer.from(m[2], 'base64');
+      res.writeHead(200, { 'Content-Type': m[1], 'Cache-Control': 'private, max-age=86400', 'Content-Length': buf.length }); res.end(buf);
+    });
+  }
   if (req.method === 'GET' && url.pathname === '/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 1500\n\n');
@@ -377,11 +396,63 @@ async function remoteStart(pin, pref) {
   if (!remote.error) remote.error = 'No free network port was found.';
   return remoteInfo();
 }
+/* Questions from the phone go to the app window, which owns the songs and services. */
+let askSeq = 0;
+const askWait = new Map();
+function askRenderer(type, args) {
+  return new Promise(resolve => {
+    if (!mainWin || mainWin.isDestroyed()) return resolve(null);
+    const id = ++askSeq;
+    const t = setTimeout(() => { if (askWait.delete(id)) resolve(null); }, 15000);
+    askWait.set(id, d => { clearTimeout(t); resolve(d); });
+    mainWin.webContents.send('remote-query', { id, type, args: args || {} });
+  });
+}
+ipcMain.on('remote-reply', (e, id, data) => { const r = askWait.get(id); if (r) { askWait.delete(id); r(data); } });
+
+/* Slide pictures for the phone. A hidden window draws a slide exactly like the app's own thumbnails
+   (same styles, fonts and backgrounds) and takes a picture of it. Pictures are kept by content, so a
+   slide is only drawn again after it changes. */
+const THUMB_W = 640;
+let thumbWin = null, thumbReady = null, thumbChain = Promise.resolve();
+const thumbCache = new Map();
+function ensureThumbWin() {
+  if (thumbWin && !thumbWin.isDestroyed()) return thumbReady;
+  thumbWin = new BrowserWindow({ show: false, width: THUMB_W, height: Math.round(THUMB_W * 9 / 16), useContentSize: true, frame: false, skipTaskbar: true, paintWhenInitiallyHidden: true,
+    webPreferences: { offscreen: true, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  thumbWin.webContents.setFrameRate(30);
+  thumbWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  thumbWin.on('closed', () => { thumbWin = null; thumbReady = null; });
+  thumbReady = thumbWin.loadURL('app://oholio/index.html?thumbs').then(() => thumbWin.webContents.executeJavaScript('window.__thumbReady'));
+  return thumbReady;
+}
+function slideThumb(pid, k) {
+  return askRenderer('thumb', { pid, k }).then(d => {
+    if (!d || !d.key) return null;
+    if (thumbCache.has(d.key)) return thumbCache.get(d.key);
+    const job = thumbChain.then(async () => {
+      if (thumbCache.has(d.key)) return thumbCache.get(d.key);
+      await ensureThumbWin();
+      const h = Math.round(THUMB_W * d.h / d.w);
+      if (thumbWin.getContentSize()[1] !== h) thumbWin.setContentSize(THUMB_W, h);
+      await thumbWin.webContents.executeJavaScript(`window.renderThumb(${JSON.stringify(d)}, ${THUMB_W})`);
+      const img = await thumbWin.webContents.capturePage();
+      const buf = img.toJPEG(80);
+      thumbCache.set(d.key, buf);
+      if (thumbCache.size > 600) thumbCache.delete(thumbCache.keys().next().value);
+      return buf;
+    });
+    thumbChain = job.catch(() => null);
+    return job;
+  });
+}
+
 function remoteStop() {
   for (const c of remote.clients) { clearInterval(c.ping); try { c.res.end(); } catch (e) { /* closed */ } }
   remote.clients.clear();
   if (remote.server) { remote.server.close(); if (remote.server.closeAllConnections) remote.server.closeAllConnections(); remote.server = null; }
   remote.port = 0;
+  if (thumbWin && !thumbWin.isDestroyed()) thumbWin.destroy();
   sendClientCount();
 }
 ipcMain.handle('remote-start', (e, pin, pref) => remoteStart(pin, pref));

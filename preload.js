@@ -18,6 +18,13 @@ contextBridge.exposeInMainWorld('oholioDesktop', {
   remoteState: json => ipcRenderer.send('remote-state', String(json)),
   onRemoteCmd: cb => { ipcRenderer.on('remote-cmd', (e, c) => cb(c)); },
   onRemoteClients: cb => { ipcRenderer.on('remote-clients', (e, n) => cb(n)); },
+  onRemoteQuery: fn => {
+    ipcRenderer.on('remote-query', async (e, q) => {
+      let data = null;
+      try { data = await fn(q.type, q.args || {}); } catch (err) { data = null; }
+      ipcRenderer.send('remote-reply', q.id, data);
+    });
+  },
   onPickSource: fn => {
     ipcRenderer.on('pick-source', async (e, { reqId, list }) => {
       let id = null;

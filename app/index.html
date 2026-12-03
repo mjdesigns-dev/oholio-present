@@ -959,7 +959,7 @@ function migrate(j){
 }
 function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&Array.isArray(j.pres))return migrate(j);}catch(e){console.error(e);}return null;}
 let saveT;
-function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Could not save. The browser storage may be full.','err');}},250);}
+function save(){if(typeof REM!=='undefined')REM.rev++;clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Could not save. The browser storage may be full.','err');}},250);}
 
 /* ---------- media storage ---------- */
 const BLOBS={}, MEDIA_URL={};
@@ -1813,6 +1813,18 @@ function bibleView(){
   const th=presStyle(bp);
   return `<div class="card gridc"><div class="ch"><h3>Verses</h3><span class="ct2">${bp.slides.length}</span><span class="hint">${esc(UI.bstatus)}</span><span class="sp"></span><button class="btn" data-act="bibleSave">Save to library</button><button class="btn dark" data-act="bibleAdd">${IC.plus} Add to service</button></div>
   <div class="gridscroll">${gridWrap('bb-grid',S.settings.tw,expand(bp).map((s,i)=>thumbHTML(s,i,bp,th,'bslide')).join(''))}</div><div class="gfoot"><span>Click a verse to put it on screen. Arrow keys move through the passage.</span></div></div>`;
+}
+async function fetchBible(ref){
+  const r=await fetch(`https://bible-api.com/${encodeURIComponent(ref)}?translation=${encodeURIComponent(S.settings.bibleTr)}`);
+  let j={};try{j=await r.json();}catch(e){}
+  if(!r.ok||j.error||!j.verses||!j.verses.length){const err=new Error('nf');err.nf=true;throw err;}
+  const per=+S.settings.biblePer||1,tr=String(j.translation_id||S.settings.bibleTr).toUpperCase(),slides=[];
+  for(let i=0;i<j.verses.length;i+=per){const ch=j.verses.slice(i,i+per),a=ch[0],b=ch[ch.length-1];
+    const text=ch.map(v=>(S.settings.bibleNum?v.verse+'  ':'')+String(v.text).replace(/\s+/g,' ').trim()).join('  ');
+    const rf=`${a.book_name} ${a.chapter}:${a.verse}${b!==a?(b.chapter!==a.chapter?`-${b.chapter}:${b.verse}`:`-${b.verse}`):''}`;
+    slides.push({group:rf,text,notes:'',ref:rf+' '+tr,els:[]});}
+  S.settings.bibleHist=[j.reference,...(S.settings.bibleHist||[]).filter(x=>x!==j.reference)].slice(0,8);save();
+  return {pres:{id:'__bible',name:`${j.reference} (${tr})`,icon:'bible',style:{...BIBLE_STYLE},bg:S.settings.bibleBg,bgLoop:S.settings.bibleBgLoop!==false,bgSound:!!S.settings.bibleBgSound,arrangement:'',copyright:'',autoOn:false,autoSec:8,loop:false,slides},status:j.translation_name||tr,ref:j.reference};
 }
 async function bibleLookup(){
   const ref=(UI.bref||'').trim();if(!ref)return;
@@ -2858,7 +2870,7 @@ function tick(){
 
 /* ---------- start ---------- */
 /* ---------- install, updates and sharing ---------- */
-const APP_VERSION='1.1.2';
+const APP_VERSION='1.2.0';
 const DESK=window.oholioDesktop||null;
 const WEB=!DESK&&/^https?:$/.test(location.protocol);
 const APP={reg:null,prompt:null,update:null,checked:0,installed:false};
@@ -2878,7 +2890,7 @@ function initApp(){
       APP.checked=Date.now();appRefreshView();
     });
     DESK.onPickSource(deskPickSource);
-    if(DESK.onRemoteCmd){DESK.onRemoteCmd(c=>{try{remoteCmd(c);}catch(e){console.error(e);}});DESK.onRemoteClients(n=>{REM.clients=n;remoteRefreshView();});setInterval(()=>remotePush(),1500);if(S.settings.remoteOn)remoteEnable(true);}
+    if(DESK.onRemoteCmd){DESK.onRemoteCmd(c=>{try{remoteCmd(c);}catch(e){console.error(e);}});if(DESK.onRemoteQuery)DESK.onRemoteQuery((t,a)=>remoteQuery(t,a));DESK.onRemoteClients(n=>{REM.clients=n;remoteRefreshView();});setInterval(()=>remotePush(),1500);if(S.settings.remoteOn)remoteEnable(true);}
     return;}
   APP.installed=WEB&&isStandalone();
   if(!WEB)return;
@@ -2966,20 +2978,62 @@ async function deskPickSource(list){
 }
 
 
+
+/* ---------- what the phone asks for ---------- */
+function rHash(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(36);}
+function thumbKey(s,p){return rHash(JSON.stringify([s.text,s.ref,s.els,s.mainBox,s.mainStyle,s.bg||p.bg,presStyle(p),S.settings.w,S.settings.h]));}
+const rPres=p=>({id:p.id,name:p.name,icon:p.icon||'',count:expand(p).length});
+async function remoteQuery(t,a){
+  a=a||{};
+  switch(t){
+    case 'libraries':return S.libraries.map(l=>({id:l.id,name:l.name,count:S.pres.filter(p=>p.lib===l.id).length}));
+    case 'library':{const l=libById(a.id);if(!l)return null;return {id:l.id,name:l.name,pres:S.pres.filter(p=>p.lib===l.id).map(rPres)};}
+    case 'search':{const q=String(a.q||'').trim().toLowerCase();if(!q)return [];return S.pres.filter(p=>p.name.toLowerCase().includes(q)||(p.slides||[]).some(x=>slideText(x).toLowerCase().includes(q))).slice(0,60).map(p=>({...rPres(p),lib:(libById(p.lib)||{}).name||''}));}
+    case 'services':return {cur:(curPl()||{}).id||'',folders:S.folders.map(f=>({id:f.id,name:f.name})),services:S.playlists.map(x=>({id:x.id,name:x.name,folder:x.folder||'',count:x.items.filter(i=>i.type==='pres'&&getPres(i.presId)).length}))};
+    case 'service':{const pl=S.playlists.find(x=>x.id===a.id);if(!pl)return null;return {id:pl.id,name:pl.name,items:pl.items.map((it,pi)=>{if(it.type==='header')return {t:'h',pi,name:it.text||''};const p=it.type==='pres'&&getPres(it.presId);return p?{t:'p',pi,...rPres(p)}:null;}).filter(Boolean)};}
+    case 'pres':{const p=getPres(a.id);if(!p)return null;return {id:p.id,name:p.name,slides:expand(p).map((x,k)=>({k,g:x.group||'',x:remoteShort(slideText(x)),v:thumbKey(x,p)}))};}
+    case 'thumb':{const p=getPres(a.pid),x=p&&expand(p)[+a.k||0];if(!x)return null;return {key:thumbKey(x,p),bg:slideBg(x,p,true),inner:slideMarkup(x,presStyle(p)),w:S.settings.w,h:S.settings.h};}
+    case 'media':return S.media.filter(m=>['image','video','camera','stream','audio'].includes(m.kind)&&!m.missing).map(m=>({id:m.id,name:m.name,kind:m.kind,thumb:!!m.thumb,dur:m.dur||0,v:m.thumb?rHash(m.thumb.slice(-64)):''}));
+    case 'mthumb':{const m=mediaById(a.id);return m&&m.thumb||'';}
+    case 'bibleRecent':return {recent:S.settings.bibleHist||[],tr:String(S.settings.bibleTr||'kjv').toUpperCase(),cur:UI.biblePres?{id:'__bible',name:UI.biblePres.name}:null};
+    case 'bible':{
+      const ref=String(a.ref||'').trim().slice(0,80);if(!ref)return {error:'Type a passage, like John 3:16.'};
+      try{const r=await fetchBible(ref);UI.biblePres=r.pres;UI.bref=r.ref;UI.bstatus=r.status;UI.bErr=false;if(!UI.edit&&UI.nav==='bible'){renderCenter();renderTop();renderSub();}remotePush(true);return {id:'__bible',name:r.pres.name};}
+      catch(e){return {error:e.nf?`Couldn't find "${ref}". Try a format like John 3:16-21 or Psalm 23.`:"Couldn't reach the Bible service. Check this computer's internet connection."};}
+    }
+  }
+  return null;
+}
+/* ---------- drawing-only mode for the hidden slide-picture window ---------- */
+function thumbMode(){
+  S=load()||migrate(seed());
+  LOCAL_FONTS=Array.isArray(S.settings.localFonts)?S.settings.localFonts:null;
+  addEventListener('storage',e=>{if(e.key===KEY){const n=load();if(n){S=n;LOCAL_FONTS=Array.isArray(S.settings.localFonts)?S.settings.localFonts:null;}}});
+  document.body.innerHTML='<div id="tstage"></div>';
+  document.body.style.cssText='margin:0;background:#000;overflow:hidden';
+  window.renderThumb=async(d,W)=>{
+    const st=document.getElementById('tstage'),sc=W/d.w;
+    st.style.cssText=`position:fixed;left:0;top:0;width:${W}px;height:${Math.round(d.h*sc)}px;overflow:hidden;background:#000`;
+    st.innerHTML=`<div class="th-cv" style="width:${d.w}px;height:${d.h}px;transform:scale(${sc});background:${d.bg||'#000'}">${d.inner||''}</div>`;
+    try{if(document.fonts)await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,1500))]);}catch(e){}
+    fitAll(st);
+    const pics=[...st.querySelectorAll('img')].map(i=>i.decode().catch(()=>{}));
+    const bgs=[...(d.bg||'').matchAll(/url\('([^']+)'\)/g)].map(m=>new Promise(r=>{const im=new Image();im.onload=im.onerror=r;im.src=m[1];}));
+    await Promise.race([Promise.all([...pics,...bgs]),new Promise(r=>setTimeout(r,2500))]);
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,30))));
+    return true;
+  };
+  window.__thumbReady=true;
+}
+
 /* ---------- phone remote (desktop app only) ---------- */
-const REM={info:null,clients:0,busy:false,last:'',t:null};
+const REM={info:null,clients:0,busy:false,last:'',t:null,rev:0};
 const remoteShort=t=>{t=String(t||'').replace(/\r/g,'').trim();return t.length>160?t.slice(0,157).trimEnd()+'…':t;};
 function remoteState(){
-  const pl=curPl();
-  const items=pl?pl.items.map((it,pi)=>{
-    if(it.type==='header')return {t:'h',name:it.text||''};
-    if(it.type!=='pres')return null;
-    const p=getPres(it.presId);if(!p)return null;
-    return {t:'p',pi,pid:p.id,name:p.name,slides:expand(p).map(x=>({g:x.group||'',x:remoteShort(slideText(x))}))};
-  }).filter(Boolean):[];
-  const lv=L.slide?{pid:L.pres,idx:L.idx,pi:L.pl&&pl&&L.pl===pl.id?L.pi:(L.pl?-1:L.pi),name:L.slide.presName||'',group:L.slide.group||'',text:remoteShort(slideText(L.slide))}:null;
-  return {v:1,app:appVersion(),edit:!!UI.edit,svc:pl?{id:pl.id,name:pl.name}:null,services:S.playlists.map(x=>({id:x.id,name:x.name})),items,live:lv,
+  const lv=L.slide?{pid:L.pres,idx:L.idx,pi:L.pi,pl:L.pl,name:L.slide.presName||'',group:L.slide.group||'',text:remoteShort(slideText(L.slide)),n:(()=>{const p=getPres(L.pres);return p?expand(p).length:0;})()}:null;
+  return {v:2,app:appVersion(),edit:!!UI.edit,rev:REM.rev,cur:(curPl()||{}).id||'',live:lv,
     next:L.next?{text:remoteShort(L.next.text),label:L.next.label||''}:null,
+    media:L.media&&L.media.id&&!isPaint(L.media.id)?L.media.id:'',audio:L.audio&&!AUD.paused?L.audio:'',
     clr:{slide:!!L.slide,slideBack:!!L.prev.slide,media:!!L.media,mediaBack:!!L.prev.media,msg:!!L.msg,msgBack:!!L.prev.msg,allBack:!anyOn()&&!!L.prev.all,mute:!!L.mute}};
 }
 function remotePush(now){
@@ -3089,7 +3143,12 @@ function remoteCmd(c){
   switch(c.a){
     case 'next':remoteStep(1);break;
     case 'prev':remoteStep(-1);break;
-    case 'go':{const pl=curPl();if(pl&&Number.isInteger(c.pi)&&Number.isInteger(c.k))rItem(pl.id,c.pi,c.k);break;}
+    case 'go':{
+      const k=Number.isInteger(c.k)?c.k:0;
+      if(c.pl&&Number.isInteger(c.pi)){const pl=S.playlists.find(x=>x.id===c.pl),it=pl&&pl.items[c.pi];if(it&&it.presId===c.pid){rItem(pl.id,c.pi,k);break;}}
+      if(c.pid&&getPres(c.pid)){goLive(c.pid,k);if(c.pid!=='__bible'){L.pi=null;L.pl=null;}updLiveUI();}
+      break;}
+    case 'media':{const m=mediaById(c.id);if(!m)break;if(m.kind==='audio'){playAudio(m.id);break;}if(L.media&&L.media.id===m.id)clearMedia();else setMedia(m.id);break;}
     case 'clear':{const f={slide:clearSlide,media:clearMedia,msg:clearMsg,all:clearAll}[c.w];if(f)f();break;}
     case 'mute':toggleMute();break;
     case 'svc':if(!UI.edit&&S.playlists.some(x=>x.id===c.id)&&S.settings.pl!==c.id){S.settings.pl=c.id;save();if(UI.nav==='services'){const pl=curPl(),i=pl.items.findIndex(it=>it.type==='pres'&&getPres(it.presId));UI.ctx=i>=0?{pl:pl.id,i}:null;if(i>=0)UI.sel=pl.items[i].presId;renderAll();}}break;
@@ -3210,7 +3269,7 @@ async function init(){
   if(!S.settings.seenHelp){S.settings.seenHelp=true;save();setTimeout(showHelp,400);}
   window.__ls={S:()=>S,L,UI:()=>UI,OUT,next,prev,goLive,parse,expand,openEditor,addEl,gradCSS,SCR,setLocalFonts:a=>{LOCAL_FONTS=a;},APP,DESK,deskFill,REM,remoteState,remoteCmd,checkUpdate,zipStore,unzipIndex,unzipEntry,crc32,restoreFile,buildBackup,zipBig:n=>{ZIP_BIG=n;},mockDisplays:(list,cur)=>{DISPLAYS=list;curDispKey=list[cur]?dispKey(list[cur]):'';dispPerm='granted';autoAssign();renderDisplaysUI();}};
 }
-init();
+if(/[?&]thumbs\b/.test(location.search))thumbMode();else init();
 }
 </script>
 </body>
