@@ -1,0 +1,69 @@
+{
+  "name": "oholio-present",
+  "productName": "Oholio Present",
+  "version": "1.0.0",
+  "description": "Worship presentation software for lyrics, scripture, media and live video.",
+  "author": "MJ Designs",
+  "homepage": "https://mjdesigns-dev.github.io/oholio-present/",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux dir --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.3.4",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.mjdesigns.oholiopresent",
+    "productName": "Oholio Present",
+    "copyright": "Copyright © 2026 MJ Designs",
+    "files": ["main.js", "preload.js", "app/**/*", "build/icon.png"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "publish": [{ "provider": "github", "owner": "mjdesigns-dev", "repo": "oholio-present", "releaseType": "release" }],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.png",
+      "artifactName": "Oholio-Present-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Oholio Present",
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "icon": "build/icon-mac.png",
+      "category": "public.app-category.productivity",
+      "artifactName": "Oholio-Present-Mac.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Oholio Present shows your cameras and capture cards on screen.",
+        "NSMicrophoneUsageDescription": "Oholio Present plays the sound from your cameras, capture cards and shared windows."
+      }
+    },
+    "dmg": {
+      "title": "Oholio Present",
+      "contents": [
+        { "x": 150, "y": 190, "type": "file" },
+        { "x": 390, "y": 190, "type": "link", "path": "/Applications" }
+      ],
+      "window": { "width": 540, "height": 380 }
+    },
+    "linux": { "target": ["dir"], "icon": "build/icon.png", "category": "Office" }
+  }
+}
