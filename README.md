@@ -15,8 +15,8 @@ Made by [MJ Designs](https://mjdesigns.media).
 
 ## Putting out a new version
 1. Change `"version"` in `package.json` (for example to `1.0.1`) and `APP_VERSION` in `app/index.html` to match.
-2. Commit, then push a tag with the same number: `git tag v1.0.1 && git push origin main v1.0.1`.
-3. The Actions tab shows the build (about 10 minutes). When it finishes, the new version is on the Releases page,
+2. Commit and push to `main`. Because `package.json` changed, the build starts by itself.
+3. The Actions tab shows the build (about 10 to 15 minutes). When it finishes, version `v1.0.1` is on the Releases page,
    the download page links to it, Windows copies update themselves, and Mac copies show a Download notice.
 
 ## Signing (optional, later)

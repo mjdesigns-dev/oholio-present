@@ -1,18 +1,44 @@
-# Builds the Windows and Mac installers and publishes them on the Releases page.
-# Runs when a version tag like v1.0.1 is pushed. Can also be run by hand from the Actions tab
-# (that builds the installers without publishing them).
+# Builds the Windows installer and the Mac disk image and publishes them on the Releases page.
+# Runs whenever package.json changes on main. If that version hasn't been released yet, it builds
+# it and publishes it as a release named v<version>. It can also be started by hand from the
+# Actions tab (Build and release > Run workflow).
 name: Build and release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['package.json', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Version $V is already released, nothing to build."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Building version $V."
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.exists == 'false'
     strategy:
       fail-fast: false
       matrix:
@@ -44,8 +70,7 @@ jobs:
             dist/latest*.yml
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -56,10 +81,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           ls -la out
-          VERSION="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" out/* \
+          gh release create "v$VERSION" out/* \
+            --target "$GITHUB_SHA" \
             --title "Oholio Present $VERSION" \
             --latest \
             --notes "Download Oholio Present for Windows or Mac from https://mjdesigns-dev.github.io/oholio-present/"
