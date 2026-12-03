@@ -204,7 +204,11 @@ button.ni:hover{background:var(--hov);color:var(--ink)}
 .node.sel{background:var(--hov);font-weight:700}
 .node.spy:not(.sel){background:var(--well)}
 .node.live .nm::after{content:'';display:inline-block;width:7px;height:7px;border-radius:0;background:var(--acc);margin-left:8px;vertical-align:middle}
-.node.hdr{min-height:28px;color:var(--mut);font-size:11.5px;font-weight:700;padding-top:10px;cursor:grab}
+.node.hdr{min-height:30px;margin-top:10px;color:var(--ink);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;cursor:grab}
+.node.hdr .nm{opacity:.78}
+.node.hdr.spy:not(.sel){background:none}
+.node.hdr.spy .nm{opacity:1}
+.node.pl+div>.node.hdr:first-child{margin-top:2px}
 .node.empty,.node.addh{color:var(--mut);font-size:12px;cursor:default;min-height:30px}
 .node.empty:hover,.node.addh:hover{background:none}
 .node.addh{gap:16px}
@@ -501,9 +505,19 @@ details.card[open] summary{margin-bottom:12px}
 .sv-h h4{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sv-sec.live .sv-h h4::after{content:'';display:inline-block;width:8px;height:8px;border-radius:0;background:var(--acc);margin-left:9px;vertical-align:middle}
 .sv-sec .grid{padding-bottom:0}
-.sv-div{display:flex;align-items:center;gap:12px;padding:18px 16px 6px;font-size:12px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.08em;border-top:1px solid var(--line2);scroll-margin-top:4px}
-.sv-div:first-child{border-top:0;padding-top:4px}
-.sv-div::after{content:'';flex:1;height:1px;background:var(--line)}
+.sv-top{border-bottom:1px solid var(--line);margin-bottom:6px}
+.sv-tt{display:flex;flex-direction:column;min-width:0;flex-shrink:1}
+.sv-kick{font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.07em;line-height:1.3}
+.sv-tt h3{font-size:19px;font-weight:800;letter-spacing:-.02em;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-grp{margin:22px 0 0}
+.svc-scroll>.sv-grp:first-child{margin-top:8px}
+.sv-div{display:flex;align-items:baseline;gap:10px;margin:0 16px;padding:10px 14px;background:var(--well);font-size:12px;font-weight:800;color:var(--ink);text-transform:uppercase;letter-spacing:.08em;scroll-margin-top:4px}
+.sv-div small{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--mut);letter-spacing:0;text-transform:none}
+.sv-kids{padding-left:22px}
+.sv-kids>.sv-sec{border-top:1px solid var(--line)}
+.sv-kids>.sv-sec:first-child{border-top:0;padding-top:14px}
+.sv-kids>.sv-empty{padding:12px 16px 4px}
+.sv-grp+.sv-sec{margin-top:22px;border-top:1px solid var(--line2)}
 .sv-sec.flash,.sv-div.flash{animation:svflash 1.1s ease}
 @keyframes svflash{0%,40%{background:var(--acct)}100%{background:transparent}}
 .svc-scroll::after{content:'';display:block;height:max(120px,calc(100vh - 420px))}
@@ -1623,14 +1637,17 @@ function plRowHTML(p,d,active){const open=active&&!UI.plShut;
   const n=p.items.filter(i=>i.type==='pres').length;
   return `<div class="node pl ${active?'act':''}" style="--d:${d}" draggable="true" data-drag="pl:${p.id}" data-drop="pl:${p.id}" data-act="plSel" data-id="${p.id}"><button class="tw" data-act="plTwist" data-id="${p.id}" title="${open?'Close':'Open'} this service" aria-expanded="${open}">${open?IC.chevd:IC.chevr}</button><button class="ni" data-act="iconPick" data-k="pl" data-id="${p.id}" title="Change icon">${icon(p.icon||'services')}</button><span class="nm">${esc(p.name)}</span><span class="ct">${n}</span><button class="ib mo" data-act="plMenu" data-id="${p.id}" title="Service options">${IC.dots}</button></div>${open?itemsHTML(p,d+1):''}`;
 }
-function itemsHTML(pl,d){
+function itemsHTML(pl,d0){
+  let under=false;
   const rows=pl.items.map((it,i)=>{
+    if(it.type==='header')under=true;
+    const d=it.type!=='header'&&under?d0+1:d0;
     if(it.type==='header')return `<div class="node hdr" style="--d:${d}" draggable="true" data-drag="item:${i}" data-drop="item:${i}" data-act="selHdr" data-pi="${i}"><span class="nm">${esc(it.text)}</span><button class="ib mo" data-act="plRemove" data-pi="${i}" title="Remove header">${IC.x}</button></div>`;
     const p=getPres(it.presId);
     if(!p)return `<div class="node missing" style="--d:${d}" data-drop="item:${i}"><span class="nm">Missing presentation</span><button class="ib mo" data-act="plRemove" data-pi="${i}">${IC.x}</button></div>`;
     return `<div class="node leaf" style="--d:${d}" draggable="true" data-drag="item:${i}" data-drop="item:${i}" data-act="selItem" data-id="${p.id}" data-pi="${i}"><button class="ni" data-act="iconPick" data-k="pres" data-id="${p.id}" title="Change icon">${presIcon(p)}</button><span class="nm">${esc(p.name)}</span><span class="ct">${expand(p).length}</span><button class="ib mo" data-act="plRemove" data-pi="${i}" title="Remove from service">${IC.x}</button></div>`;
   }).join('');
-  return `<div data-drop="end:${pl.id}">${rows||`<div class="node empty" style="--d:${d}">Empty. Use Add slide below.</div>`}<div class="addrow" style="--d:${d}"><button class="pbtn" data-act="plHeader">${IC.plus} Add header</button><button class="pbtn" data-act="plAddSong">${IC.plus} Add slide</button></div></div>`;
+  return `<div data-drop="end:${pl.id}">${rows||`<div class="node empty" style="--d:${d0}">Empty. Use Add slide below.</div>`}<div class="addrow" style="--d:${d0}"><button class="pbtn" data-act="plHeader">${IC.plus} Add header</button><button class="pbtn" data-act="plAddSong">${IC.plus} Add slide</button></div></div>`;
 }
 function subServices(){
   const pl=curPl();
@@ -1753,14 +1770,17 @@ function svcView(){
   const pl=curPl();
   if(!pl)return `<div class="card gridc"><div class="ch"><h3>Service</h3></div><div class="emptyc"><b>No service yet</b>Click + next to Services on the left to make one.</div></div>`;
   const n=pl.items.filter(i=>i.type==='pres'&&getPres(i.presId)).length;
+  const nSlides=pl.items.reduce((a,it)=>{const p=it.type==='pres'&&getPres(it.presId);return a+(p?expand(p).length:0);},0);
+  const kids=i=>{let c=0;for(let j=i+1;j<pl.items.length&&pl.items[j].type!=='header';j++)if(pl.items[j].type==='pres')c++;return c;};
+  let open=false;
   const secs=pl.items.map((it,i)=>{
-    if(it.type==='header')return `<div class="sv-div" id="sv-${i}" data-pi="${i}">${esc(it.text)}</div>`;
+    if(it.type==='header'){const k=kids(i);const h=`${open?'</div></div>':''}<div class="sv-grp"><div class="sv-div" id="sv-${i}" data-pi="${i}"><span>${esc(it.text)}</span><small>${k?plural(k,'item'):'Empty'}</small></div><div class="sv-kids">${k?'':'<div class="sv-empty">Nothing under this header yet. Drag songs below it in the left panel.</div>'}`;open=true;return h;}
     const p=getPres(it.presId);if(!p)return `<div class="sv-sec" id="sv-${i}" data-pi="${i}"><div class="sv-h"><h4 style="color:var(--dim)">Missing presentation</h4></div></div>`;
     const ex=expand(p),th=presStyle(p);
     return `<section class="sv-sec" id="sv-${i}" data-pi="${i}" data-pid="${p.id}"><div class="sv-h"><button class="ni" data-act="iconPick" data-k="pres" data-id="${p.id}" title="Change icon">${presIcon(p)}</button><h4>${esc(p.name)}</h4><span class="ct2">${ex.length}</span><span class="sp"></span>${autoBtns(p)}<button class="btn sm" data-act="editPres" data-id="${p.id}" title="Edit slides">${IC.edit}<span class="tl">Edit</span></button><button class="ib" data-act="svItemMenu" data-pi="${i}" title="More">${IC.dots}</button></div>
       ${ex.length?gridWrap('',S.settings.tw,ex.map((s,k)=>thumbHTML(s,k,p,th,'sslide',`data-pi="${i}" data-pid="${p.id}"`)).join('')):'<div class="sv-empty">No slides yet. Click Edit to add some.</div>'}</section>`;
-  }).join('');
-  return `<div class="card gridc"><div class="ch"><h3>Run sheet</h3><span class="ct2">${plural(n,'item')}</span><span class="hint">Scroll through the whole service. Click a slide to go live.</span><span class="sp"></span><button class="btn" data-act="plAddSong" title="Add slide">${IC.plus}<span class="tl">Add slide</span></button></div>
+  }).join('')+(open?'</div></div>':'');
+  return `<div class="card gridc"><div class="ch sv-top"><div class="sv-tt"><span class="sv-kick">Run sheet</span><h3>${esc(pl.name)}</h3></div><span class="ct2">${plural(n,'item')} · ${plural(nSlides,'slide')}</span><span class="hint">Click a slide to go live.</span><span class="sp"></span><button class="btn" data-act="plAddSong" title="Add slide">${IC.plus}<span class="tl">Add slide</span></button></div>
   <div class="svc-scroll" id="svc" data-pl="${pl.id}">${secs||`<div class="emptyc"><b>This service is empty</b>Click Add slide to pick songs and slides from your library.<div style="margin-top:16px"><button class="btn dark" data-act="plAddSong">${IC.plus} Add slide</button></div></div>`}</div>
   <div class="gfoot"><span class="auto" id="auto-ind"></span><span>Arrow keys or a clicker move through the whole service in order.</span><span class="sp"></span><label title="Thumbnail size">${IC.grid}<input type="range" id="tw" min="130" max="380" value="${S.settings.tw}" aria-label="Thumbnail size"></label></div></div>`;
 }
@@ -2568,15 +2588,15 @@ const ACT={
   libMenu:el=>{const l=libById(el.dataset.id);if(l)menuAt(el,libMenuItems(l));},
   svcNewMenu:el=>menuAt(el,[{label:'New service',fn:()=>newService()},{label:'New folder',fn:()=>newFolder()}]),
   libNewMenu:el=>menuAt(el,[{label:'New slide…',fn:()=>newSlidePopup()},{label:'New library…',fn:()=>newLibrary()}]),
-  plRemove:el=>{const pl=curPl();pl.items.splice(+el.dataset.pi,1);UI.ctx=null;save();renderSub();if(UI.nav==='services')renderCenter();},
-  plHeader:async()=>{const pl=curPl();if(!pl)return;const n=await askName('Add a header','','Add');if(n){pl.items.push({id:uid(),type:'header',text:n});save();renderSub();if(UI.nav==='services'){UI.scrollTo=pl.items.length-1;renderCenter();}}},
+  plRemove:el=>{const pl=curPl(),sn=plSnap(pl);pl.items.splice(+el.dataset.pi,1);plSync(sn);},
+  plHeader:async()=>{const pl=curPl();if(!pl)return;const n=await askName('Add a header','','Add');if(n){const sn=plSnap(pl);pl.items.push({id:uid(),type:'header',text:n});plSync(sn,{scrollTo:pl.items.length-1});toast('Header added at the end. Drag it in the left panel to move it.');}},
   plAddSong:()=>addSongsPopup(),
   addToPl:el=>addToServicePopup(el.dataset.id),
   addToPlSel:()=>{if(UI.sel)addToServicePopup(UI.sel);},
   iconPick:el=>iconPicker(el.dataset.k,el.dataset.id),
   sslide:el=>{const pl=curPl(),pi=+el.dataset.pi,it=pl&&pl.items[pi];if(!it)return;UI.sel=it.presId;UI.ctx={pl:pl.id,i:pi};UI.selHdr=null;goLive(it.presId,+el.dataset.i);renderTop();},
   editPres:el=>{const p=getPres(el.dataset.id);if(!p)return;let i=0;if(L.pres===p.id&&L.slide){const s=expand(p)[L.idx];if(s)i=s.src;}openEditor(p.id,i);},
-  svItemMenu:el=>{const pl=curPl(),pi=+el.dataset.pi,it=pl&&pl.items[pi],p=it&&getPres(it.presId);if(!p)return;menuAt(el,[{label:'Edit slides',fn:()=>openEditor(p.id,0)},{label:'Change icon…',fn:()=>iconPicker('pres',p.id)},...(pi>0?[{label:'Move up',fn:()=>{const [x]=pl.items.splice(pi,1);pl.items.splice(pi-1,0,x);save();renderSub();UI.scrollTo=pi-1;renderCenter();}}]:[]),...(pi<pl.items.length-1?[{label:'Move down',fn:()=>{const [x]=pl.items.splice(pi,1);pl.items.splice(pi+1,0,x);save();renderSub();UI.scrollTo=pi+1;renderCenter();}}]:[]),'-',{label:'Remove from this service',danger:true,fn:()=>{pl.items.splice(pi,1);UI.ctx=null;save();renderSub();renderCenter();}}]);},
+  svItemMenu:el=>{const pl=curPl(),pi=+el.dataset.pi,it=pl&&pl.items[pi],p=it&&getPres(it.presId);if(!p)return;menuAt(el,[{label:'Edit slides',fn:()=>openEditor(p.id,0)},{label:'Change icon…',fn:()=>iconPicker('pres',p.id)},...(pi>0?[{label:'Move up',fn:()=>{const sn=plSnap(pl);const [x]=pl.items.splice(pi,1);pl.items.splice(pi-1,0,x);plSync(sn,{scrollTo:pi-1});}}]:[]),...(pi<pl.items.length-1?[{label:'Move down',fn:()=>{const sn=plSnap(pl);const [x]=pl.items.splice(pi,1);pl.items.splice(pi+1,0,x);plSync(sn,{scrollTo:pi+1});}}]:[]),'-',{label:'Remove from this service',danger:true,fn:()=>{const sn=plSnap(pl);pl.items.splice(pi,1);plSync(sn);}}]);},
   autoTog:el=>{const p=getPres(el.dataset.id);if(!p)return;p.autoOn=!p.autoOn;save();rescheduleIf(p);refreshAutoBtns(p);if(p.autoOn)toast(`${p.name} will move to the next slide every ${autoSecs(p)} seconds. Change the time in Edit slides.`);},
   loopTog:el=>{const p=getPres(el.dataset.id);if(!p)return;p.loop=!p.loop;save();rescheduleIf(p);refreshAutoBtns(p);},
   mode:()=>{S.settings.mode=S.settings.mode==='dark'?'light':'dark';applyMode();save();renderTop();},
@@ -2699,8 +2719,24 @@ const ACT={
 
 /* ---------- drag and drop (library & services) ---------- */
 function canDrop(src,dst){return (src==='pres'&&['lib','item','end','rail','pl'].includes(dst))||(src==='item'&&['item','end'].includes(dst))||(src==='pl'&&['fold','root','pl'].includes(dst));}
+/* Any change to a service's order goes through here, so the left menu, the run sheet and the
+   live marker always agree. Items are tracked by identity, not by position. */
+function plSnap(pl){return {pl,live:pl&&L.pl===pl.id&&L.pi!=null?pl.items[L.pi]:undefined,ctx:pl&&UI.ctx&&UI.ctx.pl===pl.id?pl.items[UI.ctx.i]:undefined,hdr:pl&&UI.selHdr!=null?pl.items[UI.selHdr]:undefined};}
+function plSync(sn,o={}){
+  const pl=sn&&sn.pl;
+  if(pl){
+    if(sn.live!==undefined){const i=pl.items.indexOf(sn.live);if(i>=0)L.pi=i;else{L.pi=null;L.pl=null;}}
+    if(sn.ctx!==undefined){const i=pl.items.indexOf(sn.ctx);UI.ctx=i>=0?{pl:pl.id,i}:null;}
+    if(sn.hdr!==undefined){const i=pl.items.indexOf(sn.hdr);UI.selHdr=i>=0?i:null;}
+  }
+  save();renderSub();
+  if(UI.nav==='services'&&!UI.edit){const sc=$('#svc');if(o.scrollTo!=null)UI.scrollTo=o.scrollTo;else if(sc)UI.keepScroll=sc.scrollTop;renderCenter();}
+  else updLiveUI();
+  if(L.slide&&L.pres&&L.pres!=='__bible'){const p=getPres(L.pres);if(p){const ex=expand(p),n=ex[L.idx+1];let nx=null;if(n)nx={text:slideText(n),label:''};else if(p.loop&&ex.length>1)nx={text:slideText(ex[0]),label:'Loop'};else{const nb=rNeighbor(1),np=nb&&getPres(nb.pid);nx=np?{text:slideText(expand(np)[0]),label:np.name}:null;}L.next=nx;surfaces().forEach(x=>{try{x.update();}catch(e){}});updLiveUI();}}
+  remotePush(true);
+}
 function doDrop(d,dt,dv){
-  const pl=curPl();
+  const pl=curPl(),sn=plSnap(pl);
   if(d.type==='pres'){
     const p=getPres(d.val);if(!p)return;
     if(dt==='lib'){p.lib=dv;const l=libById(dv);if(l){l.open=true;toast(`Moved "${p.name}" to ${l.name}.`);}}
@@ -2709,14 +2745,13 @@ function doDrop(d,dt,dv){
   }else if(d.type==='item'&&pl){
     const from=+d.val;let to=dt==='item'?+dv:pl.items.length;if(from===to)return;
     const [it]=pl.items.splice(from,1);if(from<to)to--;pl.items.splice(to,0,it);
-    if(UI.ctx&&UI.ctx.pl===pl.id){const i=pl.items.findIndex(x=>x.presId===UI.sel);UI.ctx=i>=0?{pl:pl.id,i}:null;}
   }else if(d.type==='pl'){
     const p=S.playlists.find(x=>x.id===d.val);if(!p)return;
     if(dt==='fold'){p.folder=dv;const f=S.folders.find(x=>x.id===dv);if(f)f.open=true;}
     else if(dt==='root')p.folder='';
     else if(dt==='pl'&&dv!==p.id){const tp=S.playlists.find(x=>x.id===dv);p.folder=tp.folder||'';S.playlists.splice(S.playlists.indexOf(p),1);S.playlists.splice(S.playlists.indexOf(tp),0,p);}
   }
-  save();renderSub();
+  plSync(sn);
 }
 function clearDropMarks(){$$('.dropok,.dropbefore').forEach(x=>x.classList.remove('dropok','dropbefore'));}
 
@@ -2763,7 +2798,7 @@ function wireEvents(){
     const th=e.target.closest('.th[data-act="slide"],.th[data-act="sslide"]');if(th){const p=getPres(th.dataset.pid||UI.sel);if(p){const s=expand(p)[+th.dataset.i];openEditor(p.id,s?s.src:0);}return;}
     const leaf=e.target.closest('.node[data-act="selPres"],.node[data-act="selItem"]');if(leaf){openEditor(leaf.dataset.id,0);return;}
     const pl=e.target.closest('.node.pl');if(pl){const p=S.playlists.find(x=>x.id===pl.dataset.id);const n=p&&await askName('Rename service',p.name);if(n){p.name=n;save();renderSub();renderTop();}return;}
-    const hd=e.target.closest('.node.hdr');if(hd){const it=curPl().items[+hd.dataset.pi];const n=await askName('Rename header',it.text);if(n){it.text=n;save();renderSub();}return;}
+    const hd=e.target.closest('.node.hdr');if(hd){const pl=curPl(),it=pl.items[+hd.dataset.pi];const n=await askName('Rename header',it.text);if(n){it.text=n;plSync(plSnap(pl));}return;}
   });
   document.addEventListener('contextmenu',e=>{
     const t=e.target;let items=null;
@@ -2774,7 +2809,7 @@ function wireEvents(){
     }
     const th=t.closest('.th[data-act]'),leaf=t.closest('.node[data-act="selPres"],.node[data-act="selItem"]'),pl=t.closest('.node.pl'),fold=t.closest('.node.fold'),mc=t.closest('.mc'),ds=t.closest('[data-act="dispMenu"]');
     if(th){const bible=th.dataset.act==='bslide',i=+th.dataset.i,pid=th.dataset.pid||UI.sel;items=[{label:'Go live',fn:()=>th.dataset.act==='sslide'?ACT.sslide(th):goLive(bible?'__bible':pid,i)}];if(!bible){const p=getPres(pid),s=p&&expand(p)[i];if(p)items.push({label:'Edit this slide',fn:()=>openEditor(p.id,s?s.src:0)});}}
-    else if(leaf){const p=getPres(leaf.dataset.id);if(p){items=presMenuItems(p);if(leaf.dataset.act==='selItem')items.splice(3,0,{label:'Remove from this service',danger:true,fn:()=>{curPl().items.splice(+leaf.dataset.pi,1);UI.ctx=null;save();renderSub();if(UI.nav==='services')renderCenter();}});}}
+    else if(leaf){const p=getPres(leaf.dataset.id);if(p){items=presMenuItems(p);if(leaf.dataset.act==='selItem')items.splice(3,0,{label:'Remove from this service',danger:true,fn:()=>{const pl=curPl(),sn=plSnap(pl);pl.items.splice(+leaf.dataset.pi,1);plSync(sn);}});}}
     else if(pl){const p=S.playlists.find(x=>x.id===pl.dataset.id);if(p)items=plMenuItems(p);}
     else if(fold){const id=fold.dataset.id;if(fold.dataset.act==='libToggle'){const l=libById(id);if(l)items=libMenuItems(l);}else{const f=S.folders.find(x=>x.id===id);if(f)items=foldMenuItems(f);}}
     else if(mc){e.preventDefault();mediaMenuFor(mc.dataset.id,e.clientX,e.clientY);return;}
@@ -2821,7 +2856,7 @@ function tick(){
 
 /* ---------- start ---------- */
 /* ---------- install, updates and sharing ---------- */
-const APP_VERSION='1.1.0';
+const APP_VERSION='1.1.1';
 const DESK=window.oholioDesktop||null;
 const WEB=!DESK&&/^https?:$/.test(location.protocol);
 const APP={reg:null,prompt:null,update:null,checked:0,installed:false};
