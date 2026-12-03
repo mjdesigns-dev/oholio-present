@@ -10,6 +10,13 @@ contextBridge.exposeInMainWorld('oholioDesktop', {
   installUpdate: () => ipcRenderer.send('install-update'),
   openExternal: url => ipcRenderer.send('open-external', String(url)),
   onUpdate: cb => { ipcRenderer.on('update', (e, u) => cb(u)); },
+  remoteStart: pin => ipcRenderer.invoke('remote-start', String(pin)),
+  remoteStop: () => ipcRenderer.invoke('remote-stop'),
+  remoteInfo: () => ipcRenderer.invoke('remote-info'),
+  remotePin: pin => ipcRenderer.invoke('remote-pin', String(pin)),
+  remoteState: json => ipcRenderer.send('remote-state', String(json)),
+  onRemoteCmd: cb => { ipcRenderer.on('remote-cmd', (e, c) => cb(c)); },
+  onRemoteClients: cb => { ipcRenderer.on('remote-clients', (e, n) => cb(n)); },
   onPickSource: fn => {
     ipcRenderer.on('pick-source', async (e, { reqId, list }) => {
       let id = null;

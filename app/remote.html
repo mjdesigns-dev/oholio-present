@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16191D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Oholio Remote">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" type="image/png" href="/icon.png">
+<title>Oholio Remote</title>
+<style>
+:root{--bg:#16191D;--card:#21262C;--card2:#2A3038;--ink:#F0F0F0;--mut:#9AA1A9;--line:rgba(240,240,240,.09);--acc:#3C52FC;--acc2:#8196FF;--acct:rgba(92,118,255,.2);--red:#E06464;--ok:#4CC38A;--warn:#E5B54A}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior-y:none}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+
+/* pairing screen */
+#pin{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px calc(32px + env(safe-area-inset-bottom));text-align:center;gap:18px}
+#pin img{width:64px;height:64px}
+#pin h1{margin:0;font-size:24px;letter-spacing:-.02em}
+#pin p{margin:0;color:var(--mut);max-width:22em}
+#pin form{display:flex;flex-direction:column;gap:12px;width:100%;max-width:280px}
+#pin input{height:60px;text-align:center;font-size:30px;font-weight:800;letter-spacing:.4em;padding-left:.4em;background:var(--card);border:1px solid var(--line);outline:none}
+#pin input:focus{border-color:var(--acc)}
+#pin .go{height:52px;border:0;background:var(--acc);color:#fff;font-weight:700;font-size:16px}
+#pin .err{color:var(--red);font-weight:600;min-height:1.4em}
+
+/* remote */
+#app{display:grid;grid-template-rows:auto auto auto auto 1fr;height:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+header img{width:30px;height:30px;flex:none}
+.svc{flex:1;min-width:0;display:flex;flex-direction:column}
+.svc small{font-size:11px;color:var(--mut);font-weight:600;line-height:1.2}
+.svc select{align-self:flex-start;appearance:none;-webkit-appearance:none;background:transparent;border:0;padding:0 18px 0 0;font-weight:700;font-size:16px;min-width:0;max-width:100%;text-overflow:ellipsis;background-image:linear-gradient(45deg,transparent 50%,var(--mut) 50%),linear-gradient(135deg,var(--mut) 50%,transparent 50%);background-position:calc(100% - 7px) 55%,calc(100% - 2px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+.svc select option{color:#000}
+.conn{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--mut);white-space:nowrap}
+.conn i{width:8px;height:8px;background:var(--ok);display:block}
+.conn.down i{background:var(--warn);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+
+.live{padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+.lab{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);font-weight:600;min-width:0}
+.tag{background:var(--acc);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:2px 6px;text-transform:uppercase;flex:none}
+.tag.off{background:var(--card2);color:var(--mut)}
+.lab .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lab .gr{flex:none;color:var(--acc2)}
+.ltext{margin:8px 0 10px;font-size:21px;line-height:1.3;font-weight:700;white-space:pre-line;min-height:2.6em;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;letter-spacing:-.01em}
+.ltext.off{color:var(--mut);font-weight:600;font-size:17px}
+.nx{display:flex;gap:10px;align-items:baseline;font-size:14px;color:var(--mut)}
+.nx span{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;flex:none}
+.nx p{margin:0;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#C9CED4}
+
+.ctl{display:grid;grid-template-columns:1fr 2fr;gap:10px;padding:12px 14px 8px}
+.ctl button{height:76px;border:1px solid var(--line);background:var(--card);font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;transition:transform .08s,background .15s}
+.ctl button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.ctl .go{background:var(--acc);border-color:var(--acc);color:#fff;font-size:19px}
+.ctl button:active{transform:scale(.97)}
+.clr{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:0 14px 12px;border-bottom:1px solid var(--line)}
+.clr button{height:50px;border:1px solid var(--line);background:var(--card);font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0 2px;transition:transform .08s}
+.clr button small{font-size:10px;font-weight:600;color:var(--mut)}
+.clr button:active{transform:scale(.95)}
+.clr button.has{background:var(--acct);border-color:var(--acc)}
+.clr button.back{border:1.5px dashed var(--ink)}
+.clr button.back small{color:var(--ink);font-weight:800}
+.clr button.muted{background:rgba(224,100,100,.16);border-color:var(--red)}
+.clr button.muted small{color:var(--red);font-weight:800}
+.clr .all{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.clr .all small{color:var(--bg);opacity:.6}
+
+.list{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 0 calc(24px + env(safe-area-inset-bottom))}
+.hd{padding:16px 16px 6px;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.it{margin:6px 10px 10px;background:var(--card);border:1px solid var(--line)}
+.it>h3{margin:0;padding:11px 12px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.it>h3 span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it>h3 small{color:var(--mut);font-weight:600;font-size:12px}
+.it.on>h3::after{content:'';width:8px;height:8px;background:var(--acc);flex:none}
+.sl{display:grid;grid-template-columns:26px 1fr;gap:2px 10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:10px 12px;align-items:start}
+.sl:first-of-type{border-top:0}
+.sl b{grid-row:1/3;font-size:12px;color:var(--mut);font-weight:700;padding-top:2px;font-variant-numeric:tabular-nums}
+.sl em{font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--acc2)}
+.sl span{white-space:pre-line;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;color:#D5D9DE}
+.sl span.empty{color:var(--mut);font-style:italic}
+.sl:active{background:var(--card2)}
+.sl.on{background:var(--acct);box-shadow:inset 3px 0 0 var(--acc)}
+.sl.on b{color:var(--acc2)}
+.empty-list{padding:40px 24px;text-align:center;color:var(--mut)}
+
+@media (min-width:760px) and (orientation:landscape),(min-width:900px){
+  #app{grid-template-columns:minmax(340px,44%) 1fr;grid-template-rows:auto 1fr}
+  header{grid-column:1/-1}
+  .side{display:flex;flex-direction:column;border-right:1px solid var(--line);overflow-y:auto}
+  .side .live{flex:1}
+  .ltext{-webkit-line-clamp:8;font-size:24px}
+  .ctl button{height:96px}
+  .list{grid-row:2;grid-column:2}
+}
+@media (max-height:620px) and (orientation:portrait){.ctl button{height:62px}.ltext{-webkit-line-clamp:3}}
+</style>
+</head>
+<body>
+<div id="pin" hidden>
+  <img src="/icon.png" alt="">
+  <h1>Oholio Remote</h1>
+  <p>Type the 4-digit code shown in Oholio Present, under Settings, then Phone remote.</p>
+  <form id="pinform" autocomplete="off">
+    <input id="pinin" inputmode="numeric" pattern="[0-9]*" maxlength="8" aria-label="Code" placeholder="····">
+    <div class="err" id="pinerr"></div>
+    <button class="go" type="submit">Connect</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <img src="/icon.png" alt="">
+    <div class="svc"><small>Service</small><select id="svc" aria-label="Service"></select></div>
+    <span class="conn" id="conn"><i></i><b>Connected</b></span>
+  </header>
+  <div class="side">
+    <section class="live">
+      <div class="lab"><span class="tag" id="ltag">Live</span><span class="nm" id="lname"></span><span class="gr" id="lgroup"></span></div>
+      <div class="ltext" id="ltext"></div>
+      <div class="nx" id="nx"><span>Next</span><p id="ntext"></p></div>
+    </section>
+    <div class="ctl">
+      <button id="prev" aria-label="Previous slide"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Back</button>
+      <button id="next" class="go" aria-label="Next slide">Next<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="clr">
+      <button data-c="slide">Slide<small>Clear</small></button>
+      <button data-c="media">Media<small>Clear</small></button>
+      <button data-c="msg">Message<small>Clear</small></button>
+      <button data-c="mute">Sound<small>Mute</small></button>
+      <button data-c="all" class="all">All<small>Clear</small></button>
+    </div>
+  </div>
+  <div class="list" id="list"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $=function(id){return document.getElementById(id);};
+  var KEY='oholio.remote.pin',pin='',es=null,st=null,listSig='',lastLiveKey='',touchedAt=0,retry=null;
+  try{pin=localStorage.getItem(KEY)||'';}catch(e){}
+  var hk=new URLSearchParams(location.hash.slice(1)).get('k');
+  if(hk){pin=hk.replace(/\D/g,'');try{localStorage.setItem(KEY,pin);}catch(e){}history.replaceState(null,'',location.pathname);}
+
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function buzz(){try{if(navigator.vibrate)navigator.vibrate(12);}catch(e){}}
+  function setConn(ok){var c=$('conn');c.classList.toggle('down',!ok);c.querySelector('b').textContent=ok?'Connected':'Reconnecting…';}
+  function showPin(msg){if(es){es.close();es=null;}$('app').hidden=true;$('pin').hidden=false;$('pinerr').textContent=msg||'';$('pinin').value='';setTimeout(function(){$('pinin').focus();},50);}
+  function showApp(){$('pin').hidden=true;$('app').hidden=false;}
+
+  function check(){return fetch('/ping?pin='+encodeURIComponent(pin),{cache:'no-store'}).then(function(r){return r.status===200?'ok':(r.status===401||r.status===429)?r.status:'down';}).catch(function(){return 'down';});}
+  function connect(){
+    clearTimeout(retry);
+    if(!pin){showPin();return;}
+    check().then(function(c){
+      if(c==='ok'){showApp();openStream();}
+      else if(c===401){pin='';try{localStorage.removeItem(KEY);}catch(e){}showPin(st?'The code changed in Oholio Present. Type the new one.':"That code didn't work. Check it in Oholio Present, under Settings, then Phone remote.");}
+      else if(c===429){showPin('Too many wrong codes. Wait a minute, then try again.');}
+      else{if(st)showApp();else{showApp();$('ltext').textContent='Looking for Oholio Present…';$('ltext').className='ltext off';}setConn(false);retry=setTimeout(connect,2000);}
+    });
+  }
+  function openStream(){
+    if(es)es.close();
+    es=new EventSource('/events?pin='+encodeURIComponent(pin));
+    es.onopen=function(){setConn(true);};
+    es.onmessage=function(e){var s;try{s=JSON.parse(e.data);}catch(x){return;}setConn(true);render(s);};
+    es.onerror=function(){setConn(false);if(es&&es.readyState===2){es=null;retry=setTimeout(connect,1500);}else{check().then(function(c){if(c===401)connect();});}};
+  }
+  function send(cmd){
+    buzz();
+    return fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/json','X-Oholio-Pin':pin},body:JSON.stringify(cmd)}).then(function(r){if(r.status===401)connect();}).catch(function(){setConn(false);});
+  }
+
+  function render(s){
+    if(!s||!s.v)return;st=s;
+    // services
+    var sel=$('svc'),opts=(s.services||[]).map(function(x){return '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>';}).join('');
+    if(sel.dataset.sig!==opts){sel.innerHTML=opts||'<option>No service</option>';sel.dataset.sig=opts;}
+    if(s.svc)sel.value=s.svc.id;
+    sel.disabled=!!s.edit||!(s.services||[]).length;
+    // live + next
+    var lv=s.live;
+    $('ltag').className='tag'+(lv?'':' off');$('ltag').textContent=lv?'Live':'Off';
+    $('lname').textContent=lv?lv.name:'';$('lgroup').textContent=lv&&lv.group?lv.group:'';
+    var lt=$('ltext');
+    if(lv){lt.className='ltext';lt.textContent=lv.text||'(Slide with no words)';}
+    else{lt.className='ltext off';lt.textContent=s.clr&&s.clr.slideBack?'Slide cleared. Tap Slide to bring it back.':'Nothing on screen. Tap Next or a slide below to start.';}
+    var nx=s.next;$('nx').hidden=!nx;$('ntext').textContent=nx?((nx.label?nx.label+': ':'')+(nx.text||'(Slide with no words)')):'';
+    // clear buttons
+    var c=s.clr||{};
+    [['slide',c.slide,c.slideBack],['media',c.media,c.mediaBack],['msg',c.msg,c.msgBack]].forEach(function(r){var b=document.querySelector('[data-c="'+r[0]+'"]');b.classList.toggle('has',!!r[1]);b.classList.toggle('back',!r[1]&&!!r[2]);b.querySelector('small').textContent=!r[1]&&r[2]?'Restore':'Clear';});
+    var m=document.querySelector('[data-c="mute"]');m.classList.toggle('muted',!!c.mute);m.querySelector('small').textContent=c.mute?'Muted':'Mute';
+    var a=document.querySelector('[data-c="all"]');a.querySelector('small').textContent=c.allBack?'Restore':'Clear';
+    // run sheet
+    var sig=JSON.stringify(s.items||[]);
+    if(sig!==listSig){listSig=sig;buildList(s.items||[]);lastLiveKey='';}
+    markLive(lv);
+  }
+  function buildList(items){
+    var h='';
+    if(!items.length)h='<div class="empty-list">This service is empty. Add songs and scripture to it in Oholio Present.</div>';
+    items.forEach(function(it){
+      if(it.t==='h'){h+='<div class="hd">'+esc(it.name)+'</div>';return;}
+      h+='<div class="it" data-pi="'+it.pi+'"><h3><span>'+esc(it.name)+'</span><small>'+it.slides.length+'</small></h3>';
+      if(!it.slides.length)h+='<div class="sl"><b></b><span class="empty">No slides yet</span></div>';
+      it.slides.forEach(function(sl,k){h+='<button class="sl" data-pi="'+it.pi+'" data-k="'+k+'"><b>'+(k+1)+'</b>'+(sl.g?'<em>'+esc(sl.g)+'</em>':'')+'<span'+(sl.x?'':' class="empty"')+'>'+(sl.x?esc(sl.x):'No words')+'</span></button>';});
+      h+='</div>';
+    });
+    $('list').innerHTML=h;
+  }
+  function markLive(lv){
+    var key=lv?lv.pid+':'+lv.pi+':'+lv.idx:'';
+    var list=$('list');
+    list.querySelectorAll('.sl.on,.it.on').forEach(function(e){e.classList.remove('on');});
+    if(!lv)return;
+    var item=lv.pi!=null?list.querySelector('.it[data-pi="'+lv.pi+'"]'):null;
+    if(!item){var all=list.querySelectorAll('.it');for(var i=0;i<all.length;i++){var it=(st.items||[]).find(function(x){return x.pi===+all[i].dataset.pi;});if(it&&it.pid===lv.pid){item=all[i];break;}}}
+    if(!item)return;
+    item.classList.add('on');
+    var row=item.querySelector('.sl[data-k="'+lv.idx+'"]');if(!row)return;row.classList.add('on');
+    if(key!==lastLiveKey&&Date.now()-touchedAt>4000){var r=row.getBoundingClientRect(),cr=list.getBoundingClientRect();if(r.top<cr.top+8||r.bottom>cr.bottom-8)list.scrollTo({top:list.scrollTop+(r.top-cr.top)-cr.height*0.3,behavior:lastLiveKey?'smooth':'auto'});}
+    lastLiveKey=key;
+  }
+
+  $('next').addEventListener('click',function(){send({a:'next'});});
+  $('prev').addEventListener('click',function(){send({a:'prev'});});
+  document.querySelectorAll('.clr button').forEach(function(b){b.addEventListener('click',function(){var w=b.dataset.c;send(w==='mute'?{a:'mute'}:{a:'clear',w:w});});});
+  $('list').addEventListener('click',function(e){var b=e.target.closest('.sl[data-k]');if(b)send({a:'go',pi:+b.dataset.pi,k:+b.dataset.k});});
+  ['touchstart','wheel'].forEach(function(t){$('list').addEventListener(t,function(){touchedAt=Date.now();},{passive:true});});
+  $('svc').addEventListener('change',function(e){send({a:'svc',id:e.target.value});});
+  $('pinform').addEventListener('submit',function(e){e.preventDefault();var v=$('pinin').value.replace(/\D/g,'');if(!v){$('pinerr').textContent='Type the code first.';return;}pin=v;try{localStorage.setItem(KEY,pin);}catch(x){}connect();});
+  document.addEventListener('keydown',function(e){if($('app').hidden||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();send({a:'next'});}else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();send({a:'prev'});}});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&(!es||es.readyState===2))connect();});
+  connect();
+})();
+</script>
+</body>
+</html>

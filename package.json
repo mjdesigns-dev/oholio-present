@@ -1,7 +1,7 @@
 {
   "name": "oholio-present",
   "productName": "Oholio Present",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Worship presentation software for lyrics, scripture, media and live video.",
   "author": "MJ Designs",
   "homepage": "https://mjdesigns-dev.github.io/oholio-present/",
@@ -15,7 +15,8 @@
     "dist:linux": "electron-builder --linux dir --publish never"
   },
   "dependencies": {
-    "electron-updater": "6.8.11"
+    "electron-updater": "6.8.11",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "electron": "45.3.4",
@@ -25,11 +26,33 @@
     "appId": "com.mjdesigns.oholiopresent",
     "productName": "Oholio Present",
     "copyright": "Copyright © 2026 MJ Designs",
-    "files": ["main.js", "preload.js", "app/**/*", "build/icon.png"],
-    "directories": { "output": "dist", "buildResources": "build" },
-    "publish": [{ "provider": "github", "owner": "mjdesigns-dev", "repo": "oholio-present", "releaseType": "release" }],
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "build/icon.png"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mjdesigns-dev",
+        "repo": "oholio-present",
+        "releaseType": "release"
+      }
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.png",
       "artifactName": "Oholio-Present-Setup.${ext}"
     },
@@ -43,7 +66,14 @@
       "deleteAppDataOnUninstall": false
     },
     "mac": {
-      "target": [{ "target": "dmg", "arch": ["universal"] }],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "icon": "build/icon-mac.png",
       "category": "public.app-category.productivity",
       "artifactName": "Oholio-Present-Mac.${ext}",
@@ -59,11 +89,29 @@
     "dmg": {
       "title": "Oholio Present",
       "contents": [
-        { "x": 150, "y": 190, "type": "file" },
-        { "x": 390, "y": 190, "type": "link", "path": "/Applications" }
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
       ],
-      "window": { "width": 540, "height": 380 }
+      "window": {
+        "width": 540,
+        "height": 380
+      }
     },
-    "linux": { "target": ["dir"], "icon": "build/icon.png", "category": "Office" }
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office"
+    }
   }
 }

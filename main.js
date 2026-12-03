@@ -192,6 +192,129 @@ ipcMain.on('install-update', () => {
   else { app.relaunch(); app.quit(); }
 });
 
+/* ---------- phone remote ----------
+   A small web server on the church network. A phone on the same Wi-Fi opens it (usually by scanning
+   the QR code in Settings) and gets the remote page. The page receives the live state as a stream
+   (server-sent events) and sends button presses back as small POST requests. Every request needs the
+   4-digit code shown in Settings. It is off until it is switched on in Settings. */
+const http = require('http');
+const os = require('os');
+const crypto = require('crypto');
+const REMOTE_PORT = 4280;
+const remote = { server: null, port: 0, pin: '', state: '{}', clients: new Set(), fails: new Map(), error: '' };
+
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.internal || a.address.startsWith('169.254.')) continue;
+      out.push(a.address);
+    }
+  }
+  const rank = ip => /^192\.168\./.test(ip) ? 0 : /^10\./.test(ip) ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3;
+  return [...new Set(out)].sort((a, b) => rank(a) - rank(b));
+}
+function pinOk(given) {
+  const a = Buffer.from(String(given || '')), b = Buffer.from(remote.pin);
+  return a.length === b.length && b.length > 0 && crypto.timingSafeEqual(a, b);
+}
+function tooManyFails(ip) {
+  const f = remote.fails.get(ip);
+  if (!f) return false;
+  if (Date.now() - f.t > 60000) { remote.fails.delete(ip); return false; }
+  return f.n >= 10;
+}
+function noteFail(ip) {
+  const f = remote.fails.get(ip);
+  if (!f || Date.now() - f.t > 60000) remote.fails.set(ip, { n: 1, t: Date.now() }); else f.n++;
+}
+function sendClientCount() { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('remote-clients', remote.clients.size); }
+function remoteHandler(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const ip = req.socket.remoteAddress || '';
+  const send = (code, body, type) => { res.writeHead(code, { 'Content-Type': type || 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
+  if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+    return fs.readFile(path.join(APP_DIR, 'remote.html'), (err, buf) => err ? send(500, 'Missing remote page') : send(200, buf, 'text/html; charset=utf-8'));
+  }
+  if (req.method === 'GET' && url.pathname === '/icon.png') {
+    return fs.readFile(path.join(APP_DIR, 'remote-icon.png'), (err, buf) => err ? send(404, '') : send(200, buf, 'image/png'));
+  }
+  // everything below needs the code
+  if (tooManyFails(ip)) return send(429, 'Too many wrong codes. Wait a minute and try again.');
+  const given = req.headers['x-oholio-pin'] || url.searchParams.get('pin');
+  if (!pinOk(given)) { noteFail(ip); return send(401, 'Wrong code'); }
+  remote.fails.delete(ip);
+  if (req.method === 'GET' && url.pathname === '/ping') return send(200, 'ok');
+  if (req.method === 'GET' && url.pathname === '/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 1500\n\n');
+    res.write(`data: ${remote.state}\n\n`);
+    const client = { res, ping: setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* closed */ } }, 15000) };
+    remote.clients.add(client);
+    sendClientCount();
+    req.on('close', () => { clearInterval(client.ping); remote.clients.delete(client); sendClientCount(); });
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/cmd') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
+    req.on('end', () => {
+      let cmd = null;
+      try { cmd = JSON.parse(body); } catch (e) { return send(400, 'Bad request'); }
+      if (!cmd || typeof cmd.a !== 'string') return send(400, 'Bad request');
+      if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('remote-cmd', cmd);
+      send(204, '');
+    });
+    return;
+  }
+  send(404, 'Not found');
+}
+function remoteBroadcast(json) {
+  remote.state = json;
+  for (const c of remote.clients) { try { c.res.write(`data: ${json}\n\n`); } catch (e) { /* closed */ } }
+}
+async function remoteInfo() {
+  const urls = remote.server ? lanAddresses().map(ip => `http://${ip}${remote.port === 80 ? '' : ':' + remote.port}`) : [];
+  let qr = '';
+  if (urls.length) {
+    try { qr = await require('qrcode').toDataURL(`${urls[0]}/#k=${remote.pin}`, { margin: 1, width: 360, color: { dark: '#111111', light: '#FFFFFF' } }); } catch (e) { qr = ''; }
+  }
+  return { on: !!remote.server, port: remote.port, urls, qr, clients: remote.clients.size, error: remote.error };
+}
+function remoteListen(port) {
+  return new Promise(resolve => {
+    const srv = http.createServer(remoteHandler);
+    srv.once('error', err => resolve({ err }));
+    srv.listen(port, '0.0.0.0', () => resolve({ srv }));
+  });
+}
+async function remoteStart(pin) {
+  remote.pin = String(pin || '').replace(/\D/g, '').slice(0, 8);
+  if (remote.server) return remoteInfo();
+  remote.error = '';
+  for (let port = REMOTE_PORT; port < REMOTE_PORT + 10; port++) {
+    const r = await remoteListen(port);
+    if (r.srv) { remote.server = r.srv; remote.port = port; return remoteInfo(); }
+    if (r.err && r.err.code !== 'EADDRINUSE') { remote.error = r.err.message; break; }
+  }
+  if (!remote.error) remote.error = 'No free network port was found.';
+  return remoteInfo();
+}
+function remoteStop() {
+  for (const c of remote.clients) { clearInterval(c.ping); try { c.res.end(); } catch (e) { /* closed */ } }
+  remote.clients.clear();
+  if (remote.server) { remote.server.close(); if (remote.server.closeAllConnections) remote.server.closeAllConnections(); remote.server = null; }
+  remote.port = 0;
+  sendClientCount();
+}
+ipcMain.handle('remote-start', (e, pin) => remoteStart(pin));
+ipcMain.handle('remote-info', () => remoteInfo());
+ipcMain.handle('remote-stop', () => { remoteStop(); return remoteInfo(); });
+ipcMain.on('remote-state', (e, json) => { if (typeof json === 'string' && json.length < 2000000) remoteBroadcast(json); });
+// A new code signs out every phone that is connected with the old one.
+ipcMain.handle('remote-pin', (e, pin) => { remote.pin = String(pin || '').replace(/\D/g, '').slice(0, 8); for (const c of remote.clients) { try { c.res.end(); } catch (err) { /* closed */ } } return remoteInfo(); });
+
 /* ---------- menu ---------- */
 function buildMenu() {
   const template = [

@@ -468,6 +468,15 @@ details.card[open] summary{margin-bottom:12px}
 .appnote>span{flex:1 1 240px;line-height:1.5}
 .appsec{display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
 .appsec .ln input{flex:1;min-width:0}
+.rmt{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start}
+.rmt .qr{width:200px;height:200px;background:#FFFFFF;padding:8px;border:1px solid var(--line)}
+.rmt .qr img{width:100%;height:100%;display:block;image-rendering:pixelated}
+.rmt .facts{display:grid;gap:12px;min-width:0}
+.rmt .addr{font-size:17px;font-weight:700;word-break:break-all}
+.pinbig{font-size:34px;font-weight:800;letter-spacing:.32em;font-variant-numeric:tabular-nums;line-height:1}
+.rmt .dot{display:inline-block;width:8px;height:8px;background:var(--acc);margin-right:7px;vertical-align:middle}
+.rmt .dot.off{background:var(--mut);opacity:.5}
+@container (max-width:560px){.rmt{grid-template-columns:1fr}}
 .srcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;max-height:56vh;overflow:auto;padding:2px}
 .srcit{display:grid;gap:7px;padding:8px;background:var(--well);border:1px solid var(--line);text-align:left;color:var(--ink);font-weight:600;font-size:12.5px;cursor:pointer}
 .srcit img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#15191d;display:block}
@@ -655,6 +664,7 @@ const IC={
  undo:'<svg viewBox="0 0 16 16"><path d="M5.5 3.5L2.5 6.5l3 3M2.8 6.5h6.7a4 4 0 0 1 0 8H7"/></svg>',
  redo:'<svg viewBox="0 0 16 16"><path d="M10.5 3.5l3 3-3 3M13.2 6.5H6.5a4 4 0 0 0 0 8H9"/></svg>',
  trash:'<svg viewBox="0 0 16 16"><path d="M2.5 4.2h11M6.2 4.2V2.6h3.6v1.6M4 4.2l.7 9.2h6.6l.7-9.2"/></svg>',
+ mobile:'<svg viewBox="0 0 16 16"><rect x="4" y="1.5" width="8" height="13" rx="1.4"/><path d="M7 12.3h2"/></svg>',
  copy:'<svg viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5" rx="1.2"/><path d="M11 5V3.2c0-.4-.3-.7-.7-.7H3.2c-.4 0-.7.3-.7.7v7.1c0 .4.3.7.7.7H5"/></svg>',
  front:'<svg viewBox="0 0 16 16"><path d="M10.5 3V2.5h-8v8H3"/><rect x="5.5" y="5.5" width="8" height="8" rx="1" fill="currentColor"/></svg>',
  back:'<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="8" height="8" rx="1" fill="currentColor"/><path d="M13 5.5h.5v8h-8V13"/></svg>',
@@ -1372,7 +1382,7 @@ const OUT={};
 const openOuts=()=>Object.values(OUT).filter(o=>!o.win.closed);
 const isOpen=id=>!!(OUT[id]&&!OUT[id].win.closed);
 function surfaces(){const a=[];if(preview)a.push(preview);if(stagePv&&stagePv.host.isConnected)a.push(stagePv);openOuts().forEach(o=>a.push(o.surface));return a;}
-function refreshLive(){surfaces().forEach(s=>{try{s.update();}catch(e){console.error(e);}});updLiveUI();}
+function refreshLive(){surfaces().forEach(s=>{try{s.update();}catch(e){console.error(e);}});updLiveUI();remotePush();}
 function rebuildSurfaces(){document.documentElement.style.setProperty('--ar',`${S.settings.w}/${S.settings.h}`);surfaces().forEach(s=>{try{s.build();}catch(e){console.error(e);}});}
 function syncVideos(){
   const m=preview&&preview.activeVideo,mv={};
@@ -1705,7 +1715,7 @@ function subScreens(){
     <div class="addrow" style="padding-left:0"><button class="pbtn" data-act="scrNew">${IC.plus} Add output</button></div>
   </div>`;
 }
-const SET_SECS=[['output','Output',IC.screen],['stage','Stage Mode',IC.slides],['fonts','Fonts',IC.text],['logo','Logo',IC.img],['unsplash','Unsplash',IC.search],['copyright','Copyright',IC.song],['backup','Backup',IC.up],['app','Install and updates',IC.down]];
+const SET_SECS=[['output','Output',IC.screen],['remote','Phone remote',IC.mobile],['stage','Stage Mode',IC.slides],['fonts','Fonts',IC.text],['logo','Logo',IC.img],['unsplash','Unsplash',IC.search],['copyright','Copyright',IC.song],['backup','Backup',IC.up],['app','Install and updates',IC.down]];
 function subSettings(){return `<div class="ch"><h3>Settings</h3></div><div class="subb">${SET_SECS.map(([k,n,ic])=>`<div class="node leaf ${UI.setSec===k?'sel':''}" data-act="setSec" data-s="${k}"><span class="ni">${ic}</span><span class="nm">${n}</span></div>`).join('')}</div>`;}
 
 /* ---------- centre views ---------- */
@@ -1854,6 +1864,7 @@ function settingsView(){
   else if(k==='unsplash')body=`<p class="hint" style="margin:0">Search free photos inside the editor: click Image, then the Unsplash tab. Unsplash needs a free Access Key, one time.</p><ol class="steps"><li>Open <a href="https://unsplash.com/oauth/applications" target="_blank" rel="noopener">unsplash.com/oauth/applications</a> and log in, or create a free account.</li><li>Click <b>New Application</b>, tick every box to accept the terms, then name it Oholio Present and create it.</li><li>On the app's page, scroll to <b>Keys</b> and copy the <b>Access Key</b> (not the Secret key). Paste it below and click Save.</li></ol><div class="ln"><input id="st-uskey" value="${esc(st.unsplashKey||'')}" placeholder="Paste your Access Key here" autocomplete="off"><button class="btn dark" data-act="usSaveKey">Save</button>${st.unsplashKey?'<button class="btn" data-act="usForget">Remove</button>':''}</div>${st.unsplashKey?'<span class="hint">Connected. A new key allows 50 searches an hour.</span>':''}`;
   else if(k==='fonts'){const lf=LOCAL_FONTS||[];body=`<p class="hint" style="margin:0">Oholio Present comes with ${Object.keys(FONTS).length} fonts. Click the button to also use every font installed on this computer.${DESK?'':' Chrome asks once; click Allow.'}</p><div class="ln"><button class="btn dark" data-act="loadFonts">${IC.text} ${lf.length?'Check this computer again':'Use fonts on this computer'}</button><span class="hint">${lf.length?plural(lf.length,'font')+' found on this computer':'Not loaded yet'}</span></div>${lf.length?`<div class="hint" style="max-height:240px;overflow:auto;line-height:1.9">${lf.slice(0,400).map(x=>`<span style="font-family:${esc(fontStack(x))};font-size:15px;color:var(--ink);margin-right:14px;white-space:nowrap">${esc(x)}</span>`).join(' ')}</div>`:''}`;}
   else if(k==='app')body=appView();
+  else if(k==='remote')body=remoteView();
   else body=`<p class="hint" style="margin:0">Use this to move everything to another computer, or to keep a safe copy. <b style="color:var(--ink)">Download everything</b> saves one .oholio file with your songs, libraries, services, themes, timers, settings, and all your images, videos and music.</p>
   <div class="ln"><button class="btn primary" data-act="exportAll">${IC.down} Download everything</button><button class="btn" data-act="importLib">${IC.up} Restore from backup…</button></div>
   <ol class="steps"><li>On this computer, click <b>Download everything</b>. The file is saved to your Downloads folder.</li><li>Copy the file to the other computer. A USB stick, Google Drive, Dropbox or email all work.</li><li>On the other computer, open Oholio Present, go to <b>Settings</b>, then <b>Backup</b>, click <b>Restore from backup…</b> and pick the file.</li></ol>
@@ -1933,6 +1944,7 @@ function updLiveUI(){
   cb('#c-slide',L.slide,L.prev.slide,'F2');cb('#c-media',L.media,L.prev.media,'F3');cb('#c-msg',L.msg,L.prev.msg,'F4');
   const ca=$('#c-audio');if(ca){const snd=!!(L.audio&&!AUD.paused)||!!(preview&&preview.cv&&preview.cv.querySelector('video[data-aud="1"]'));ca.classList.toggle('has',snd&&!L.mute);ca.classList.toggle('muted',!!L.mute);ca.querySelector('small').textContent=L.mute?'Muted':'Mute';ca.title=L.mute?'All sound is off. Click to turn it back on':'Turn off all sound: music, videos and live feeds';}
   const ab=$('.clears .all');if(ab){const back=!anyOn()&&!!L.prev.all;ab.classList.toggle('back',back);ab.querySelector('small').textContent=back?'Restore':'F1';}
+  remotePush();
   const tl=$('#t-logo');if(tl)tl.classList.toggle('on',L.logo);const tb=$('#t-black');if(tb)tb.classList.toggle('on',L.black);
   const on=!!(L.slide||L.media||L.logo||L.msg),oa=$('#onair');if(oa){oa.classList.toggle('on',on);$('#onair-t').textContent=(on?'On air':'Off air')+(L.mute?' · muted':'');}
   $$('#sub .node.hdr').forEach(el=>el.classList.toggle('sel',UI.selHdr===+el.dataset.pi));
@@ -2612,6 +2624,10 @@ const ACT={
   logoUpload:()=>$('#file-logo').click(),
   exportLib:()=>{const data=JSON.stringify({...S,media:S.media.map(m=>({...m,missing:undefined}))},null,1);dlBlob(new Blob([data],{type:'application/json'}),`Oholio Present backup ${new Date().toISOString().slice(0,10)} (no media).json`);},
   exportAll:()=>exportAll(),
+  remoteOn:()=>remoteEnable(false),
+  remoteOff:()=>remoteDisable(),
+  remoteNewPin:()=>remoteNewPin(),
+  remoteCopy:el=>{const u=el.dataset.u;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast('Address copied.')).catch(()=>{});},
   appInstall:()=>appInstall(),
   appRestart:()=>appRestart(),
   appCheck:()=>checkUpdate(true),
@@ -2805,7 +2821,7 @@ function tick(){
 
 /* ---------- start ---------- */
 /* ---------- install, updates and sharing ---------- */
-const APP_VERSION='1.0.0';
+const APP_VERSION='1.1.0';
 const DESK=window.oholioDesktop||null;
 const WEB=!DESK&&/^https?:$/.test(location.protocol);
 const APP={reg:null,prompt:null,update:null,checked:0,installed:false};
@@ -2825,6 +2841,7 @@ function initApp(){
       APP.checked=Date.now();appRefreshView();
     });
     DESK.onPickSource(deskPickSource);
+    if(DESK.onRemoteCmd){DESK.onRemoteCmd(c=>{try{remoteCmd(c);}catch(e){console.error(e);}});DESK.onRemoteClients(n=>{REM.clients=n;remoteRefreshView();});setInterval(()=>remotePush(),1500);if(S.settings.remoteOn)remoteEnable(true);}
     return;}
   APP.installed=WEB&&isStandalone();
   if(!WEB)return;
@@ -2909,6 +2926,115 @@ async function deskPickSource(list){
   if(!list||!list.length){toast('No windows or screens to share were found.','err');return null;}
   const r=await modal({title:'Share a window or screen',wide:true,ok:'',cancel:'Cancel',html:`<input type="hidden" name="pick"><p class="hint" style="margin:0 0 12px">Click the Zoom window, a video player, or a whole screen.</p><div class="srcgrid">${list.map(x=>`<button type="button" class="srcit" data-pick="${esc(x.id)}">${x.thumb?`<img src="${x.thumb}" alt="">`:'<img alt="">'}<span title="${esc(x.name)}">${esc(x.name)}</span></button>`).join('')}</div>`});
   return r&&r.pick?r.pick:null;
+}
+
+
+/* ---------- phone remote (desktop app only) ---------- */
+const REM={info:null,clients:0,busy:false,last:'',t:null};
+const remoteShort=t=>{t=String(t||'').replace(/\r/g,'').trim();return t.length>160?t.slice(0,157).trimEnd()+'…':t;};
+function remoteState(){
+  const pl=curPl();
+  const items=pl?pl.items.map((it,pi)=>{
+    if(it.type==='header')return {t:'h',name:it.text||''};
+    if(it.type!=='pres')return null;
+    const p=getPres(it.presId);if(!p)return null;
+    return {t:'p',pi,pid:p.id,name:p.name,slides:expand(p).map(x=>({g:x.group||'',x:remoteShort(slideText(x))}))};
+  }).filter(Boolean):[];
+  const lv=L.slide?{pid:L.pres,idx:L.idx,pi:L.pl&&pl&&L.pl===pl.id?L.pi:(L.pl?-1:L.pi),name:L.slide.presName||'',group:L.slide.group||'',text:remoteShort(slideText(L.slide))}:null;
+  return {v:1,app:appVersion(),edit:!!UI.edit,svc:pl?{id:pl.id,name:pl.name}:null,services:S.playlists.map(x=>({id:x.id,name:x.name})),items,live:lv,
+    next:L.next?{text:remoteShort(L.next.text),label:L.next.label||''}:null,
+    clr:{slide:!!L.slide,slideBack:!!L.prev.slide,media:!!L.media,mediaBack:!!L.prev.media,msg:!!L.msg,msgBack:!!L.prev.msg,allBack:!anyOn()&&!!L.prev.all,mute:!!L.mute}};
+}
+function remotePush(now){
+  if(!DESK||!DESK.remoteState||!REM.info||!REM.info.on)return;
+  clearTimeout(REM.t);
+  REM.t=setTimeout(()=>{let j='';try{j=JSON.stringify(remoteState());}catch(e){return;}if(j!==REM.last){REM.last=j;DESK.remoteState(j);}},now?0:80);
+}
+const newPin=()=>String(Math.floor(1000+Math.random()*9000));
+async function remoteEnable(quiet){
+  if(!DESK||!DESK.remoteStart||REM.busy)return;REM.busy=true;
+  if(!/^\d{4,8}$/.test(String(S.settings.remotePin||''))){S.settings.remotePin=newPin();}
+  try{REM.info=await DESK.remoteStart(S.settings.remotePin);}catch(e){REM.info={on:false,error:String(e&&e.message||e)};}
+  REM.busy=false;
+  if(REM.info&&REM.info.on){if(!S.settings.remoteOn){S.settings.remoteOn=true;}save();REM.last='';remotePush(true);if(!quiet)toast('Phone remote is on. Scan the code with your phone.');}
+  else if(!quiet)toast("The phone remote couldn't start"+(REM.info&&REM.info.error?': '+REM.info.error:'.'),'err');
+  remoteRefreshView();
+}
+async function remoteDisable(){
+  if(!DESK||!DESK.remoteStop)return;
+  try{REM.info=await DESK.remoteStop();}catch(e){REM.info=null;}
+  S.settings.remoteOn=false;save();REM.clients=0;remoteRefreshView();toast('Phone remote is off.');
+}
+async function remoteNewPin(){
+  const ok=await modal({title:'Make a new code?',html:'<p style="margin:0">Phones connected with the old code are signed out and need the new code.</p>',ok:'Make a new code'});if(!ok)return;
+  let p=newPin();while(p===S.settings.remotePin)p=newPin();
+  S.settings.remotePin=p;save();
+  try{REM.info=await DESK.remotePin(p);}catch(e){}
+  remoteRefreshView();
+}
+function remoteRefreshView(){if(UI&&UI.nav==='settings'&&UI.setSec==='remote'&&!UI.edit)renderCenter();}
+function remoteView(){
+  if(!DESK||!DESK.remoteStart)return `<p class="hint" style="margin:0">The phone remote works in the Oholio Present desktop app for Windows and Mac. Your phone connects to it over your church Wi-Fi.</p>${DESK?'':`<div class="ln"><a class="btn primary" href="https://mjdesigns-dev.github.io/oholio-present/" target="_blank" rel="noopener">${IC.down} Get the desktop app</a></div>`}`;
+  const i=REM.info;
+  if(!i||!i.on)return `<p class="hint" style="margin:0">Control your service from your phone: Next and Back, jump to any slide, and the Clear buttons. Your phone needs to be on the same Wi-Fi as this computer.</p>
+    ${i&&i.error?`<div class="appnote"><span><b>It couldn't start.</b> ${esc(i.error)}</span></div>`:''}
+    <div class="ln"><button class="btn primary" data-act="remoteOn" ${REM.busy?'disabled':''}>${IC.mobile} Turn on phone remote</button></div>
+    <ol class="steps"><li>Click <b>Turn on phone remote</b>. ${DESK.platform==='darwin'?'If your Mac asks whether Oholio Present may accept incoming network connections, click <b>Allow</b>.':'If Windows asks about the firewall, tick <b>Private networks</b> and click <b>Allow</b>.'}</li><li>A code to scan appears here. Point your phone's camera at it and tap the link.</li><li>The remote opens in your phone's browser. It stays on until you turn it off here, even after a restart.</li></ol>`;
+  const url=i.urls&&i.urls[0];
+  if(!url)return `<div class="appnote"><span><b>This computer isn't on a network.</b> Connect it to your church Wi-Fi or network cable, then check again.</span><button class="btn" data-act="remoteOn">${IC.refresh} Check again</button></div><div class="ln"><button class="btn" data-act="remoteOff">Turn off phone remote</button></div>`;
+  return `<div class="rmt">
+      <div class="qr">${i.qr?`<img src="${i.qr}" alt="Code to scan with your phone">`:''}</div>
+      <div class="facts">
+        <div><div class="il">Scan with your phone's camera, or type this into its browser</div><div class="addr">${esc(url)}</div></div>
+        <div><div class="il">Code</div><div class="pinbig">${esc(S.settings.remotePin)}</div></div>
+        <div class="hint"><span class="dot${REM.clients?'':' off'}"></span>${REM.clients===1?'1 phone connected':REM.clients+' phones connected'}</div>
+        <div class="ln"><button class="btn" data-act="remoteCopy" data-u="${esc(url)}">${IC.copy} Copy address</button><button class="btn" data-act="remoteNewPin">${IC.refresh} New code</button><button class="btn" data-act="remoteOff">Turn off</button></div>
+      </div>
+    </div>
+    <div class="appsec"><div class="il">If your phone can't connect</div><ol class="steps"><li>Make sure the phone is on the same Wi-Fi as this computer. Guest Wi-Fi networks often block this, so use the main church network.</li><li>${DESK.platform==='darwin'?'On this Mac, open <b>System Settings</b>, then <b>Network</b>, then <b>Firewall</b>, click <b>Options</b>, and set Oholio Present to <b>Allow incoming connections</b>.':'On this computer, open <b>Start</b>, type <b>Allow an app through Windows Firewall</b>, open it, click <b>Change settings</b>, and tick <b>Private</b> next to Oholio Present.'}</li>${i.urls.length>1?`<li>Try another address for this computer: ${i.urls.slice(1).map(u=>`<b>${esc(u)}</b>`).join(', ')}</li>`:''}</ol></div>`;
+}
+function rNeighbor(dir){
+  const pl=(L.pl&&S.playlists.find(x=>x.id===L.pl))||curPl();if(!pl)return null;
+  let i=L.pi!=null&&pl.items[L.pi]&&pl.items[L.pi].presId===L.pres?L.pi:pl.items.findIndex(it=>it.presId===L.pres);if(i<0)return null;
+  for(let j=i+dir;j>=0&&j<pl.items.length;j+=dir){const it=pl.items[j],p=it.type==='pres'&&getPres(it.presId);if(p&&expand(p).length)return {pi:j,pid:it.presId,pl:pl.id};}
+  return null;
+}
+// Put slide k of service item pi live. The editor and other pages are left alone.
+function rItem(plid,pi,k){
+  const pl=S.playlists.find(x=>x.id===plid),it=pl&&pl.items[pi],p=it&&it.type==='pres'&&getPres(it.presId);if(!p)return;
+  const follow=!UI.edit&&UI.nav==='services'&&curPl()&&curPl().id===pl.id;
+  if(follow){UI.sel=it.presId;UI.ctx={pl:pl.id,i:pi};UI.selHdr=null;}
+  goLive(it.presId,clamp(k,0,expand(p).length-1));L.pi=pi;L.pl=pl.id;updLiveUI();remotePush(true);
+  if(follow)renderTop();
+}
+function rSame(idx){const pi=L.pi,pl=L.pl;goLive(L.pres,idx);if(pi!=null){L.pi=pi;L.pl=pl;}updLiveUI();remotePush(true);}
+function remoteStep(dir){
+  const p=L.pres&&getPres(L.pres);
+  if(!p){if(dir<0)return;const pl=curPl();if(!pl)return;let i=UI.ctx&&UI.ctx.pl===pl.id?UI.ctx.i:-1;
+    const ok=j=>{const it=pl.items[j],q=it&&it.type==='pres'&&getPres(it.presId);return !!(q&&expand(q).length);};
+    if(!ok(i))i=pl.items.findIndex((it,j)=>ok(j));if(i>=0)rItem(pl.id,i,0);return;}
+  const ex=expand(p);
+  if(dir>0){
+    if(!L.slide&&L.idx>=0&&L.idx<ex.length)return rSame(L.idx+(L.idx<ex.length-1?1:0));
+    if(L.idx<ex.length-1)return rSame(L.idx+1);
+    if(p.loop)return rSame(0);
+    const nb=L.pres!=='__bible'&&rNeighbor(1);if(nb)rItem(nb.pl,nb.pi,0);
+  }else{
+    if(L.idx>0)return rSame(L.idx-1);
+    const nb=L.pres!=='__bible'&&rNeighbor(-1);if(nb)rItem(nb.pl,nb.pi,expand(getPres(nb.pid)).length-1);
+  }
+}
+function remoteCmd(c){
+  if(!c||typeof c.a!=='string')return;
+  switch(c.a){
+    case 'next':remoteStep(1);break;
+    case 'prev':remoteStep(-1);break;
+    case 'go':{const pl=curPl();if(pl&&Number.isInteger(c.pi)&&Number.isInteger(c.k))rItem(pl.id,c.pi,c.k);break;}
+    case 'clear':{const f={slide:clearSlide,media:clearMedia,msg:clearMsg,all:clearAll}[c.w];if(f)f();break;}
+    case 'mute':toggleMute();break;
+    case 'svc':if(!UI.edit&&S.playlists.some(x=>x.id===c.id)&&S.settings.pl!==c.id){S.settings.pl=c.id;save();if(UI.nav==='services'){const pl=curPl(),i=pl.items.findIndex(it=>it.type==='pres'&&getPres(it.presId));UI.ctx=i>=0?{pl:pl.id,i}:null;if(i>=0)UI.sel=pl.items[i].presId;renderAll();}}break;
+  }
+  remotePush(true);
 }
 
 /* ---------- full backup: an .oholio file is a zip of data.json plus the media files ---------- */
@@ -3022,7 +3148,7 @@ async function init(){
   initApp();
   try{navigator.permissions.query({name:'local-fonts'}).then(st=>{if(st.state==='granted')loadLocalFonts(true);}).catch(()=>{});}catch(e){}
   if(!S.settings.seenHelp){S.settings.seenHelp=true;save();setTimeout(showHelp,400);}
-  window.__ls={S:()=>S,L,UI:()=>UI,OUT,next,prev,goLive,parse,expand,openEditor,addEl,gradCSS,SCR,setLocalFonts:a=>{LOCAL_FONTS=a;},APP,DESK,deskFill,checkUpdate,zipStore,unzipIndex,unzipEntry,crc32,restoreFile,buildBackup,zipBig:n=>{ZIP_BIG=n;},mockDisplays:(list,cur)=>{DISPLAYS=list;curDispKey=list[cur]?dispKey(list[cur]):'';dispPerm='granted';autoAssign();renderDisplaysUI();}};
+  window.__ls={S:()=>S,L,UI:()=>UI,OUT,next,prev,goLive,parse,expand,openEditor,addEl,gradCSS,SCR,setLocalFonts:a=>{LOCAL_FONTS=a;},APP,DESK,deskFill,REM,remoteState,remoteCmd,checkUpdate,zipStore,unzipIndex,unzipEntry,crc32,restoreFile,buildBackup,zipBig:n=>{ZIP_BIG=n;},mockDisplays:(list,cur)=>{DISPLAYS=list;curDispKey=list[cur]?dispKey(list[cur]):'';dispPerm='granted';autoAssign();renderDisplaysUI();}};
 }
 init();
 }
