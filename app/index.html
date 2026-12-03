@@ -2647,6 +2647,8 @@ const ACT={
   remoteOn:()=>remoteEnable(false),
   remoteOff:()=>remoteDisable(),
   remoteNewPin:()=>remoteNewPin(),
+  remoteFw:()=>remoteFirewall(false),
+  remoteUseIp:async el=>{S.settings.remoteIp=el.dataset.ip;save();try{REM.info=await DESK.remoteInfo(el.dataset.ip);}catch(e){}remoteRefreshView();toast('The code now uses '+el.dataset.ip+'. Scan it again with your phone.');},
   remoteCopy:el=>{const u=el.dataset.u;(navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast('Address copied.')).catch(()=>{});},
   appInstall:()=>appInstall(),
   appRestart:()=>appRestart(),
@@ -2856,7 +2858,7 @@ function tick(){
 
 /* ---------- start ---------- */
 /* ---------- install, updates and sharing ---------- */
-const APP_VERSION='1.1.1';
+const APP_VERSION='1.1.2';
 const DESK=window.oholioDesktop||null;
 const WEB=!DESK&&/^https?:$/.test(location.protocol);
 const APP={reg:null,prompt:null,update:null,checked:0,installed:false};
@@ -2986,10 +2988,23 @@ function remotePush(now){
   REM.t=setTimeout(()=>{let j='';try{j=JSON.stringify(remoteState());}catch(e){return;}if(j!==REM.last){REM.last=j;DESK.remoteState(j);}},now?0:80);
 }
 const newPin=()=>String(Math.floor(1000+Math.random()*9000));
+async function remoteFirewall(auto){
+  if(!DESK||!DESK.remoteFirewall||DESK.platform!=='win32')return false;
+  toast('Windows will ask whether to allow changes. Click Yes so your phone can connect.');
+  REM.fwBusy=true;remoteRefreshView();
+  let r=null;try{r=await DESK.remoteFirewall();}catch(e){r={ok:false,error:String(e&&e.message||e)};}
+  REM.fwBusy=false;
+  if(r&&r.ok){S.settings.remoteFw=true;save();toast('Done. Windows Firewall now lets your phone connect.');}
+  else if(r&&r.cancelled)toast('Windows Firewall was not changed, so your phone may not be able to connect. Click Allow through Windows Firewall to try again.','err');
+  else toast("Couldn't change Windows Firewall"+(r&&r.error?': '+r.error:'.'),'err');
+  if(!auto&&REM.info&&REM.info.on){try{REM.info=await DESK.remoteInfo(S.settings.remoteIp||'');}catch(e){}}
+  remoteRefreshView();return !!(r&&r.ok);
+}
 async function remoteEnable(quiet){
   if(!DESK||!DESK.remoteStart||REM.busy)return;REM.busy=true;
   if(!/^\d{4,8}$/.test(String(S.settings.remotePin||''))){S.settings.remotePin=newPin();}
-  try{REM.info=await DESK.remoteStart(S.settings.remotePin);}catch(e){REM.info={on:false,error:String(e&&e.message||e)};}
+  if(!quiet&&DESK.platform==='win32'&&!S.settings.remoteFw)await remoteFirewall(true);
+  try{REM.info=await DESK.remoteStart(S.settings.remotePin,S.settings.remoteIp||'');}catch(e){REM.info={on:false,error:String(e&&e.message||e)};}
   REM.busy=false;
   if(REM.info&&REM.info.on){if(!S.settings.remoteOn){S.settings.remoteOn=true;}save();REM.last='';remotePush(true);if(!quiet)toast('Phone remote is on. Scan the code with your phone.');}
   else if(!quiet)toast("The phone remote couldn't start"+(REM.info&&REM.info.error?': '+REM.info.error:'.'),'err');
@@ -3014,9 +3029,12 @@ function remoteView(){
   if(!i||!i.on)return `<p class="hint" style="margin:0">Control your service from your phone: Next and Back, jump to any slide, and the Clear buttons. Your phone needs to be on the same Wi-Fi as this computer.</p>
     ${i&&i.error?`<div class="appnote"><span><b>It couldn't start.</b> ${esc(i.error)}</span></div>`:''}
     <div class="ln"><button class="btn primary" data-act="remoteOn" ${REM.busy?'disabled':''}>${IC.mobile} Turn on phone remote</button></div>
-    <ol class="steps"><li>Click <b>Turn on phone remote</b>. ${DESK.platform==='darwin'?'If your Mac asks whether Oholio Present may accept incoming network connections, click <b>Allow</b>.':'If Windows asks about the firewall, tick <b>Private networks</b> and click <b>Allow</b>.'}</li><li>A code to scan appears here. Point your phone's camera at it and tap the link.</li><li>The remote opens in your phone's browser. It stays on until you turn it off here, even after a restart.</li></ol>`;
-  const url=i.urls&&i.urls[0];
+    <ol class="steps"><li>Click <b>Turn on phone remote</b>. ${DESK.platform==='darwin'?'If your Mac asks whether Oholio Present may accept incoming network connections, click <b>Allow</b>.':'Windows asks whether to allow changes. Click <b>Yes</b>. That lets your phone through Windows Firewall on any kind of network.'}</li><li>A code to scan appears here. Point your phone's camera at it and tap the link.</li><li>The remote opens in your phone's browser. It stays on until you turn it off here, even after a restart.</li></ol>`;
+  const url=i.url||(i.urls&&i.urls[0]);
   if(!url)return `<div class="appnote"><span><b>This computer isn't on a network.</b> Connect it to your church Wi-Fi or network cable, then check again.</span><button class="btn" data-act="remoteOn">${IC.refresh} Check again</button></div><div class="ln"><button class="btn" data-act="remoteOff">Turn off phone remote</button></div>`;
+  const win=DESK.platform==='win32',fw=i.fw||{},addrs=i.addrs||[];
+  const fwNote=win?(fw.publicNet?`<div class="appnote"><span><b>Windows treats this network as Public</b>, which normally blocks phones. ${S.settings.remoteFw?'Oholio Present is already allowed through Windows Firewall on every network type, so this should be fine.':'Click <b>Allow through Windows Firewall</b> so your phone can connect.'}</span></div>`:'')
+    :(fw.blockAll?`<div class="appnote"><span><b>This Mac's firewall blocks all incoming connections</b>, so phones can't connect. Open <b>System Settings</b>, then <b>Network</b>, then <b>Firewall</b>, click <b>Options</b>, and turn off <b>Block all incoming connections</b>.</span></div>`:'');
   return `<div class="rmt">
       <div class="qr">${i.qr?`<img src="${i.qr}" alt="Code to scan with your phone">`:''}</div>
       <div class="facts">
@@ -3026,7 +3044,14 @@ function remoteView(){
         <div class="ln"><button class="btn" data-act="remoteCopy" data-u="${esc(url)}">${IC.copy} Copy address</button><button class="btn" data-act="remoteNewPin">${IC.refresh} New code</button><button class="btn" data-act="remoteOff">Turn off</button></div>
       </div>
     </div>
-    <div class="appsec"><div class="il">If your phone can't connect</div><ol class="steps"><li>Make sure the phone is on the same Wi-Fi as this computer. Guest Wi-Fi networks often block this, so use the main church network.</li><li>${DESK.platform==='darwin'?'On this Mac, open <b>System Settings</b>, then <b>Network</b>, then <b>Firewall</b>, click <b>Options</b>, and set Oholio Present to <b>Allow incoming connections</b>.':'On this computer, open <b>Start</b>, type <b>Allow an app through Windows Firewall</b>, open it, click <b>Change settings</b>, and tick <b>Private</b> next to Oholio Present.'}</li>${i.urls.length>1?`<li>Try another address for this computer: ${i.urls.slice(1).map(u=>`<b>${esc(u)}</b>`).join(', ')}</li>`:''}</ol></div>`;
+    ${fwNote}
+    ${win?`<div class="appsec"><div class="il">Windows Firewall</div><div class="ln"><button class="btn ${S.settings.remoteFw?'':'primary'}" data-act="remoteFw" ${REM.fwBusy?'disabled':''}>${IC.check||''} Allow through Windows Firewall</button><span class="hint">${S.settings.remoteFw?'Already allowed. Click again if a phone still can’t connect.':'Needed once on each computer. Windows asks you to confirm.'}</span></div></div>`:''}
+    ${addrs.length>1?`<div class="appsec"><div class="il">This computer's network addresses</div><p class="hint" style="margin:0">The code uses the first one. If your phone can't connect, pick the one on the same network as your phone, usually Wi-Fi or Ethernet, then scan again.</p><div class="ln">${addrs.map((a,k)=>`<button class="btn ${k===0?'dark':''}" data-act="remoteUseIp" data-ip="${esc(a.ip)}" title="${esc(a.url)}">${esc(a.name)} · ${esc(a.ip)}</button>`).join('')}</div></div>`:''}
+    <div class="appsec"><div class="il">If your phone can't connect</div><ol class="steps">
+      <li>Put the phone on the same Wi-Fi as this computer, with Wi-Fi turned on. Guest networks usually block this, and so does a VPN on the phone.</li>
+      <li>${win?'Click <b>Allow through Windows Firewall</b> above and click <b>Yes</b> when Windows asks.':(fw.on?'This Mac’s firewall is on. Open <b>System Settings</b>, then <b>Network</b>, then <b>Firewall</b>, click <b>Options</b>, and set Oholio Present to <b>Allow incoming connections</b>.':fw.os==='mac'?'This Mac’s firewall is off, so it isn’t the problem.':'If this computer has a firewall, allow Oholio Present through it.')}</li>
+      <li>Test it on this computer: type <b>${esc(url)}</b> into Chrome or Edge here. If a dark page asking for a code appears, the remote is working and something on the network is blocking your phone${addrs.length>1?', or the phone is on a different network from the address the code uses':''}.</li>
+      <li>If this computer uses a network cable, the phone's Wi-Fi has to be on the same network as that cable. Whoever runs your church network can tell you which Wi-Fi that is.</li></ol></div>`;
 }
 function rNeighbor(dir){
   const pl=(L.pl&&S.playlists.find(x=>x.id===L.pl))||curPl();if(!pl)return null;

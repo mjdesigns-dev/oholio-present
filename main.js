@@ -203,17 +203,88 @@ const crypto = require('crypto');
 const REMOTE_PORT = 4280;
 const remote = { server: null, port: 0, pin: '', state: '{}', clients: new Set(), fails: new Map(), error: '' };
 
-function lanAddresses() {
-  const out = [];
-  for (const list of Object.values(os.networkInterfaces())) {
+const dgram = require('dgram');
+const { execFile } = require('child_process');
+// Adapters that phones can't reach: virtual machines, VPNs, Bluetooth and the like.
+const VIRTUAL = /(vEthernet|Hyper-V|VirtualBox|VMware|VMnet|vboxnet|Docker|WSL|Loopback|Bluetooth|Tailscale|ZeroTier|Npcap|TAP-|OpenVPN|WireGuard|utun|awdl|llw|bridge|anpi|gif|stf)/i;
+// Ask the system which address it would use to reach the internet. No traffic is sent.
+function primaryIPv4() {
+  return new Promise(resolve => {
+    let done = false;
+    const s = dgram.createSocket('udp4');
+    const fin = ip => { if (done) return; done = true; try { s.close(); } catch (e) { /* closed */ } resolve(ip || ''); };
+    s.on('error', () => fin(''));
+    try { s.connect(53, '8.8.8.8', () => { try { fin(s.address().address); } catch (e) { fin(''); } }); } catch (e) { fin(''); }
+    setTimeout(() => fin(''), 1000);
+  });
+}
+let portNames = null;
+function macPortNames() {
+  if (portNames || process.platform !== 'darwin') return Promise.resolve(portNames || {});
+  return new Promise(resolve => execFile('/usr/sbin/networksetup', ['-listallhardwareports'], { timeout: 3000 }, (err, out) => {
+    portNames = {};
+    if (!err) String(out).split(/\n\s*\n/).forEach(b => { const n = /Hardware Port: (.+)/.exec(b), d = /Device: (\S+)/.exec(b); if (n && d) portNames[d[1]] = n[1].trim(); });
+    resolve(portNames);
+  }));
+}
+async function lanAddresses() {
+  const [primary, names] = await Promise.all([primaryIPv4(), macPortNames()]);
+  const out = [], seen = new Set();
+  for (const [dev, list] of Object.entries(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' && a.family !== 4) continue;
-      if (a.internal || a.address.startsWith('169.254.')) continue;
-      out.push(a.address);
+      if (a.internal || a.address.startsWith('169.254.') || seen.has(a.address)) continue;
+      seen.add(a.address);
+      const name = names[dev] || dev;
+      out.push({ ip: a.address, name, virt: VIRTUAL.test(dev) || VIRTUAL.test(name), primary: a.address === primary });
     }
   }
-  const rank = ip => /^192\.168\./.test(ip) ? 0 : /^10\./.test(ip) ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3;
-  return [...new Set(out)].sort((a, b) => rank(a) - rank(b));
+  const rank = a => (a.primary ? -10 : 0) + (a.virt ? 6 : 0) + (/^192\.168\./.test(a.ip) ? 0 : /^10\./.test(a.ip) ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(a.ip) ? 2 : 3);
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+// What the firewall is doing, so Settings can say what to change.
+let fwCache = { t: 0, v: null };
+function firewallStatus() {
+  if (Date.now() - fwCache.t < 20000 && fwCache.v) return Promise.resolve(fwCache.v);
+  const done = v => { fwCache = { t: Date.now(), v }; return v; };
+  if (process.platform === 'win32') {
+    return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-NetConnectionProfile | ForEach-Object { $_.InterfaceAlias + '=' + $_.NetworkCategory }"], { windowsHide: true, timeout: 6000 }, (err, out) => {
+      const nets = err ? [] : String(out).split(/\r?\n/).map(x => x.trim()).filter(Boolean).map(x => { const i = x.lastIndexOf('='); return { name: x.slice(0, i), kind: x.slice(i + 1) }; });
+      resolve(done({ os: 'win', nets, publicNet: nets.some(n => /public/i.test(n.kind)) }));
+    }));
+  }
+  if (process.platform === 'darwin') {
+    const fw = '/usr/libexec/ApplicationFirewall/socketfilterfw';
+    return new Promise(resolve => execFile(fw, ['--getglobalstate'], { timeout: 3000 }, (e1, o1) => execFile(fw, ['--getblockall'], { timeout: 3000 }, (e2, o2) => {
+      resolve(done({ os: 'mac', on: !e1 && /enabled|State = [12]/i.test(String(o1)), blockAll: !e2 && /enabled/i.test(String(o2)) && !/disabled/i.test(String(o2)) }));
+    })));
+  }
+  return Promise.resolve(done({ os: process.platform }));
+}
+// Windows: let phones reach Oholio Present on every network type. Asks for permission (UAC) once.
+// It first removes any rule Windows made for this app (including "block" rules made when someone
+// clicked Cancel or left "Public networks" unticked), then adds allow rules for the app and its port.
+function windowsFirewallFix() {
+  if (process.platform !== 'win32') return Promise.resolve({ ok: false, error: 'Only needed on Windows.' });
+  return new Promise(resolve => {
+    const exe = process.execPath;
+    const script = path.join(os.tmpdir(), `oholio-present-firewall-${process.pid}.cmd`);
+    const lines = ['@echo off', 'chcp 65001 >nul',
+      `netsh advfirewall firewall delete rule name=all program="${exe}" >nul 2>&1`,
+      'netsh advfirewall firewall delete rule name="Oholio Present phone remote" >nul 2>&1',
+      `netsh advfirewall firewall add rule name="Oholio Present phone remote" dir=in action=allow program="${exe}" enable=yes profile=any`,
+      `netsh advfirewall firewall add rule name="Oholio Present phone remote" dir=in action=allow protocol=TCP localport=${REMOTE_PORT}-${REMOTE_PORT + 9} enable=yes profile=any`,
+      'exit /b %errorlevel%'];
+    try { fs.writeFileSync(script, lines.join('\r\n') + '\r\n', 'utf8'); } catch (e) { return resolve({ ok: false, error: e.message }); }
+    const ps = `$p = Start-Process -FilePath '${script.replace(/'/g, "''")}' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`;
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true, timeout: 180000 }, (err, out, errOut) => {
+      try { fs.unlinkSync(script); } catch (e) { /* gone */ }
+      fwCache.t = 0;
+      if (!err) return resolve({ ok: true });
+      const msg = String(errOut || err.message || '');
+      resolve({ ok: false, cancelled: /cancel/i.test(msg), error: msg.split(/\r?\n/).find(x => x.trim()) || 'Unknown error' });
+    });
+  });
 }
 function pinOk(given) {
   const a = Buffer.from(String(given || '')), b = Buffer.from(remote.pin);
@@ -274,13 +345,17 @@ function remoteBroadcast(json) {
   remote.state = json;
   for (const c of remote.clients) { try { c.res.write(`data: ${json}\n\n`); } catch (e) { /* closed */ } }
 }
-async function remoteInfo() {
-  const urls = remote.server ? lanAddresses().map(ip => `http://${ip}${remote.port === 80 ? '' : ':' + remote.port}`) : [];
+async function remoteInfo(pref) {
+  if (pref !== undefined) remote.pref = pref || '';
+  const addrs = remote.server ? (await lanAddresses()).map(a => ({ ...a, url: `http://${a.ip}:${remote.port}` })) : [];
+  const sel = addrs.find(a => a.ip === remote.pref) || addrs[0];
+  if (sel) { addrs.splice(addrs.indexOf(sel), 1); addrs.unshift(sel); }
   let qr = '';
-  if (urls.length) {
-    try { qr = await require('qrcode').toDataURL(`${urls[0]}/#k=${remote.pin}`, { margin: 1, width: 360, color: { dark: '#111111', light: '#FFFFFF' } }); } catch (e) { qr = ''; }
+  if (sel) {
+    try { qr = await require('qrcode').toDataURL(`${sel.url}/#k=${remote.pin}`, { margin: 1, width: 360, color: { dark: '#111111', light: '#FFFFFF' } }); } catch (e) { qr = ''; }
   }
-  return { on: !!remote.server, port: remote.port, urls, qr, clients: remote.clients.size, error: remote.error };
+  const fw = remote.server ? await firewallStatus() : null;
+  return { on: !!remote.server, port: remote.port, url: sel ? sel.url : '', urls: addrs.map(a => a.url), addrs, qr, clients: remote.clients.size, error: remote.error, fw };
 }
 function remoteListen(port) {
   return new Promise(resolve => {
@@ -289,7 +364,8 @@ function remoteListen(port) {
     srv.listen(port, '0.0.0.0', () => resolve({ srv }));
   });
 }
-async function remoteStart(pin) {
+async function remoteStart(pin, pref) {
+  if (pref !== undefined) remote.pref = pref || '';
   remote.pin = String(pin || '').replace(/\D/g, '').slice(0, 8);
   if (remote.server) return remoteInfo();
   remote.error = '';
@@ -308,8 +384,9 @@ function remoteStop() {
   remote.port = 0;
   sendClientCount();
 }
-ipcMain.handle('remote-start', (e, pin) => remoteStart(pin));
-ipcMain.handle('remote-info', () => remoteInfo());
+ipcMain.handle('remote-start', (e, pin, pref) => remoteStart(pin, pref));
+ipcMain.handle('remote-info', (e, pref) => remoteInfo(pref));
+ipcMain.handle('remote-firewall', () => windowsFirewallFix());
 ipcMain.handle('remote-stop', () => { remoteStop(); return remoteInfo(); });
 ipcMain.on('remote-state', (e, json) => { if (typeof json === 'string' && json.length < 2000000) remoteBroadcast(json); });
 // A new code signs out every phone that is connected with the old one.
