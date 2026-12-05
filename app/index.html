@@ -462,6 +462,14 @@ details.card[open] summary{margin-bottom:12px}
 .toast.apptoast .lnk{background:none;border:0;color:#F0F0F0;opacity:.75;font-weight:600;font-size:12.5px;padding:0 8px;height:30px;cursor:pointer}
 .toast.apptoast .lnk:hover{opacity:1;box-shadow:none}
 .toast.prog{min-width:260px}
+.updbar{display:block;height:5px;margin-top:9px;background:rgba(240,240,240,.16);overflow:hidden;position:relative}
+.updbar>u{display:block;height:100%;width:0;background:#7C93FF;transition:width .25s}
+.updbar>u.busy{width:100%!important;background:linear-gradient(90deg,#7C93FF 0 30%,#3C52FC 30% 60%,#7C93FF 60%);background-size:200% 100%;animation:updmove 1s linear infinite}
+@keyframes updmove{to{background-position:-200% 0}}
+.appnote.upd>span{display:flex;flex-direction:column;gap:2px}
+.appnote.upd small{color:var(--mut);font-weight:600}
+.appnote .updbar{background:var(--line);max-width:420px}
+.appnote .updbar>u{background:var(--acc)}
 .toast.prog i{display:block;height:4px;margin-top:9px;background:rgba(240,240,240,.15)}
 .toast.prog i>u{display:block;height:100%;width:0;background:#7C93FF;transition:width .2s}
 .appid{display:flex;align-items:center;gap:14px}
@@ -2870,7 +2878,7 @@ function tick(){
 
 /* ---------- start ---------- */
 /* ---------- install, updates and sharing ---------- */
-const APP_VERSION='1.2.0';
+const APP_VERSION='1.3.0';
 const DESK=window.oholioDesktop||null;
 const WEB=!DESK&&/^https?:$/.test(location.protocol);
 const APP={reg:null,prompt:null,update:null,checked:0,installed:false};
@@ -2882,13 +2890,7 @@ const deskOS=()=>DESK&&DESK.platform==='darwin'?'Mac':'Windows';
 function appStatus(){if(DESK)return 'Desktop app for '+deskOS();if(!WEB)return 'Single file, opened from this computer';if(APP.installed)return 'Installed on this computer';return 'Running in a browser tab';}
 function initApp(){
   if(DESK){APP.installed=true;
-    DESK.onUpdate(u=>{
-      if(u.state==='ready'||u.state==='available'){const v=String(u.version||'');if(!APP.update||APP.update.version!==v)APP.update={version:v,notes:'',ready:true,desk:u.state==='ready'?'install':'download',url:u.url||DESK.downloadPage};renderAppBar();if(u.manual)toast(u.state==='ready'?`Version ${v} is ready. Click Restart now to use it.`:`Version ${v} is available.`);}
-      else if(u.state==='downloading'){if(u.manual)toast(`Downloading version ${u.version}…`);}
-      else if(u.state==='none'){if(u.manual)toast(`You have the newest version (${DESK.version}).`);}
-      else if(u.state==='error'){if(u.manual)toast("Couldn't check for updates. Check that this computer is online.",'err');}
-      APP.checked=Date.now();appRefreshView();
-    });
+    DESK.onUpdate(onDeskUpdate);
     DESK.onPickSource(deskPickSource);
     if(DESK.onRemoteCmd){DESK.onRemoteCmd(c=>{try{remoteCmd(c);}catch(e){console.error(e);}});if(DESK.onRemoteQuery)DESK.onRemoteQuery((t,a)=>remoteQuery(t,a));DESK.onRemoteClients(n=>{REM.clients=n;remoteRefreshView();});setInterval(()=>remotePush(),1500);if(S.settings.remoteOn)remoteEnable(true);}
     return;}
@@ -2930,22 +2932,25 @@ async function appInstall(){
   toast('Click the install icon at the right end of the address bar, then Install.');
 }
 async function appRestart(){
-  if(DESK&&APP.update&&APP.update.desk==='download'){DESK.openExternal(APP.update.url||DESK.downloadPage);return;}
+  if(DESK)return deskUpdateNow();
   const outs=openOuts();
   if(outs.length||L.slide){const ok=await modal({title:'Restart Oholio Present now?',html:`<p style="margin:0">This switches to version ${esc(APP.update?APP.update.version:'')}. ${outs.length?'Your output screens will close, so do this when nothing is on screen.':'Whatever is live will be cleared.'}</p>`,ok:'Restart now',danger:true});if(!ok)return;}
   outs.forEach(o=>{try{o.win.close();}catch(e){}});
-  setTimeout(()=>{if(DESK)DESK.installUpdate();else location.reload();},150);
+  setTimeout(()=>location.reload(),150);
 }
 function appRefreshView(){if(UI&&UI.nav==='settings'&&UI.setSec==='app'&&!UI.edit)renderCenter();}
 function renderAppBar(){
   const box=$('#toasts');if(!box)return;let bar=$('#appbar');
   let html='';
-  if(APP.update&&APP.update.ready&&!APP.update.hidden&&APP.update.desk==='download')html=`<img src="${LOGO}" alt=""><div><b>Version ${esc(APP.update.version)} is available</b><small>Download it and drag it into Applications to replace this one. Your songs and media stay.</small></div><div class="bbtn"><button class="lnk nohov" data-act="appBarHide" data-v="update">Later</button><button class="btn sm primary" data-act="appRestart">${IC.down} Download</button></div>`;
-  else if(APP.update&&APP.update.ready&&!APP.update.hidden)html=`<img src="${LOGO}" alt=""><div><b>Update ready: version ${esc(APP.update.version)}</b><small>It loads the next time you open Oholio Present, or restart now when nothing is on screen.</small></div><div class="bbtn"><button class="lnk nohov" data-act="appBarHide" data-v="update">Later</button><button class="btn sm primary" data-act="appRestart">Restart now</button></div>`;
+  if(DESK&&APP.upd)html=`<img src="${LOGO}" alt=""><div><b>Updating to version ${esc(APP.update?APP.update.version:'')}</b><small data-updt>${esc(updWords())}</small><i class="updbar"><u data-updb style="width:${updPct().toFixed(1)}%"></u></i></div>`;
+  else if(DESK&&APP.update&&APP.updErr&&!APP.update.hidden)html=`<img src="${LOGO}" alt=""><div><b>The update didn’t finish</b><small>${esc(APP.updErr)}</small></div><div class="bbtn"><button class="lnk nohov" data-act="appBarHide" data-v="update">Later</button><button class="btn sm primary" data-act="appRestart">${IC.refresh} Try again</button></div>`;
+  else if(DESK&&APP.update&&APP.update.ready&&!APP.update.hidden)html=`<img src="${LOGO}" alt=""><div><b>Version ${esc(APP.update.version)} is available</b><small>${APP.update.canInstall?'Click Update. It downloads, installs and reopens by itself. Your songs and media stay.':esc(updWhy(APP.update))}</small></div><div class="bbtn"><button class="lnk nohov" data-act="appBarHide" data-v="update">Later</button><button class="btn sm primary" data-act="appRestart">${IC.down} ${APP.update.canInstall?'Update':'Download'}</button></div>`;
+  else if(!DESK&&APP.update&&APP.update.ready&&!APP.update.hidden)html=`<img src="${LOGO}" alt=""><div><b>Update ready: version ${esc(APP.update.version)}</b><small>It loads the next time you open Oholio Present, or restart now when nothing is on screen.</small></div><div class="bbtn"><button class="lnk nohov" data-act="appBarHide" data-v="update">Later</button><button class="btn sm primary" data-act="appRestart">Restart now</button></div>`;
   else if(APP.prompt&&!APP.installed&&!S.settings.installHide)html=`<img src="${LOGO}" alt=""><div><b>Install Oholio Present on this computer</b><small>It gets its own icon, opens like a normal app, works without internet and updates itself.</small></div><div class="bbtn"><button class="lnk nohov" data-act="appBarHide" data-v="install">Not now</button><button class="btn sm primary" data-act="appInstall">${IC.down} Install</button></div>`;
   if(!html){if(bar)bar.remove();return;}
   if(!bar){bar=document.createElement('div');bar.id='appbar';bar.className='toast apptoast';box.appendChild(bar);}
   bar.innerHTML=html;
+  bar.classList.toggle('updating',!!(DESK&&APP.upd));
 }
 function appView(){
   if(DESK)return deskView();
@@ -2963,12 +2968,10 @@ function appView(){
 }
 
 function deskView(){
-  const u=APP.update&&APP.update.ready?APP.update:null,mac=DESK.platform==='darwin';
-  const up=u?(u.desk==='download'?`<div class="appnote"><span><b>Version ${esc(u.version)} is available.</b> Download it, open it, and drag Oholio Present into Applications to replace this one. Your songs and media stay.</span><button class="btn primary" data-act="appRestart">${IC.down} Download</button></div>`
-    :`<div class="appnote"><span><b>Version ${esc(u.version)} is ready.</b> It installs the next time you close and open Oholio Present.</span><button class="btn primary" data-act="appRestart">Restart now</button></div>`):'';
+  const mac=DESK.platform==='darwin',up=deskUpdateHTML();
   return `<div class="appid"><img src="${LOGO}" alt=""><div><b>Oholio Present</b><small>Version ${esc(DESK.version)} · ${appStatus()}</small></div></div>${up}
   <div class="appsec"><div class="il">Download link for your other computers</div><div class="ln"><input id="app-link" readonly value="${esc(appLink())}" onfocus="this.select()"><button class="btn dark" data-act="appCopyLink">${IC.copy} Copy link</button></div><span class="hint">Send this link to anyone who needs Oholio Present. The page has a Windows and a Mac download, with install steps.</span></div>
-  <div class="appsec"><div class="il">Updates</div><p class="hint" style="margin:0">${mac?'When a new version comes out, a notice appears with a Download button.':'New versions download by themselves in the background and install the next time you close and open Oholio Present. It never restarts by itself, so it can\u2019t interrupt a service.'}</p><div class="ln"><button class="btn" data-act="appCheck">${IC.refresh} Check for updates</button><span class="hint">${APP.checked?'Last checked at '+new Date(APP.checked).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</span></div></div>
+  <div class="appsec"><div class="il">Updates</div><p class="hint" style="margin:0">Oholio Present checks for new versions when it opens and every hour. When one is out, a notice appears. Click <b>Update</b>, watch the progress bar, and it reopens on the new version. It never updates by itself during a service.</p><div class="ln"><button class="btn" data-act="appCheck">${IC.refresh} Check for updates</button><span class="hint">${APP.checked?'Last checked at '+new Date(APP.checked).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):''}</span></div></div>
   <div class="appsec"><div class="il">Songs and media</div><p class="hint" style="margin:0">Each computer keeps its own songs, services and media. To copy them to another computer, go to <b>Settings</b>, <b>Backup</b> and click <b>Download everything</b>, then restore that file on the other computer.</p></div>`;
 }
 async function deskPickSource(list){
@@ -3154,6 +3157,61 @@ function remoteCmd(c){
     case 'svc':if(!UI.edit&&S.playlists.some(x=>x.id===c.id)&&S.settings.pl!==c.id){S.settings.pl=c.id;save();if(UI.nav==='services'){const pl=curPl(),i=pl.items.findIndex(it=>it.type==='pres'&&getPres(it.presId));UI.ctx=i>=0?{pl:pl.id,i}:null;if(i>=0)UI.sel=pl.items[i].presId;renderAll();}}break;
   }
   remotePush(true);
+}
+
+
+/* ---------- desktop updates: click Update, watch the progress bar, it reopens on the new version ---------- */
+const mb=n=>(n/1048576).toFixed(n<10485760?1:0)+' MB';
+function updWords(){
+  const p=APP.upd;if(!p)return '';
+  if(p.phase==='download'){const pct=p.total?Math.min(100,Math.floor(p.got/p.total*100)):0;return p.total?`Downloading… ${pct}% · ${mb(p.got)} of ${mb(p.total)}`:'Downloading…';}
+  if(p.phase==='install')return 'Installing…';
+  return 'Restarting Oholio Present…';
+}
+const updPct=()=>{const p=APP.upd;if(!p)return 0;if(p.phase!=='download')return 100;return p.total?Math.min(100,p.got/p.total*100):3;};
+function paintUpd(){document.querySelectorAll('[data-updt]').forEach(e=>e.textContent=updWords());document.querySelectorAll('[data-updb]').forEach(e=>{e.style.width=updPct().toFixed(1)+'%';e.classList.toggle('busy',!!APP.upd&&APP.upd.phase!=='download');});}
+function updWhy(u){
+  if(u.why==='not-installed')return 'To update with one click, Oholio Present needs to be in your Applications folder. Download it once and drag it into Applications.';
+  if(u.why==='permission')return 'This Mac account isn’t allowed to change apps in the Applications folder. Download the new version and install it, or ask whoever manages this Mac.';
+  return 'This version has to be downloaded from the website.';
+}
+function onDeskUpdate(u){
+  const v=String(u.version||'');
+  if(u.state==='available'){
+    const same=!!APP.update&&APP.update.version===v;
+    APP.update={version:v,size:u.size||0,canInstall:!!u.canInstall,why:u.why||'',url:u.url||DESK.downloadPage,ready:true,hidden:same&&!u.manual?!!APP.update.hidden:false};
+    if(!same)APP.updErr=null;
+    if(u.manual)toast(u.canInstall?`Version ${v} is available. Click Update to install it.`:`Version ${v} is available.`);
+    renderAppBar();
+  }else if(u.state==='progress'){
+    const phaseChanged=!APP.upd||APP.upd.phase!==u.phase;
+    APP.upd={phase:u.phase,got:u.got||0,total:u.total||0};APP.updErr=null;
+    if(phaseChanged){renderAppBar();appRefreshView();}
+    paintUpd();return;
+  }else if(u.state==='none'){if(u.manual)toast(`You have the newest version (${DESK.version}).`);}
+  else if(u.state==='error'){
+    if(u.failed){APP.upd=null;APP.updErr=u.error||'Something went wrong.';renderAppBar();toast('The update didn’t finish: '+APP.updErr,'err');}
+    else if(u.manual)toast(u.error||"Couldn't check for updates. Check that this computer is online.",'err');
+  }
+  APP.checked=Date.now();appRefreshView();
+}
+async function deskUpdateNow(){
+  const u=APP.update;if(!u||APP.upd)return;
+  if(!u.canInstall){DESK.openExternal(u.url||DESK.downloadPage);return;}
+  const outs=openOuts();
+  if(outs.length||L.slide){const ok=await modal({title:`Update to version ${esc(u.version)} now?`,html:`<p style="margin:0">Oholio Present downloads the update, installs it and reopens by itself. ${outs.length?'Your output screens close while it updates, so do this when nothing needs to be on screen.':'Whatever is live will be cleared.'}</p>`,ok:'Update now'});if(!ok)return;}
+  outs.forEach(o=>{try{o.win.close();}catch(e){}});
+  APP.updErr=null;APP.upd={phase:'download',got:0,total:u.size||0};
+  renderAppBar();appRefreshView();paintUpd();
+  DESK.installUpdate();
+}
+function deskUpdateHTML(big){
+  const u=APP.update&&APP.update.ready?APP.update:null;
+  if(APP.upd)return `<div class="appnote upd"><span><b>Updating to version ${esc((u||{}).version||'')}</b><small data-updt>${esc(updWords())}</small><i class="updbar"><u data-updb style="width:${updPct().toFixed(1)}%"></u></i></span></div>`;
+  if(!u)return '';
+  if(APP.updErr)return `<div class="appnote"><span><b>The update to version ${esc(u.version)} didn’t finish.</b> ${esc(APP.updErr)}</span><button class="btn primary" data-act="appRestart">${IC.refresh} Try again</button></div>`;
+  if(!u.canInstall)return `<div class="appnote"><span><b>Version ${esc(u.version)} is available.</b> ${esc(updWhy(u))}</span><button class="btn primary" data-act="appRestart">${IC.down} Download</button></div>`;
+  return `<div class="appnote"><span><b>Version ${esc(u.version)} is available.</b> Click Update. Oholio Present downloads it, installs it and reopens by itself${u.size?` (${mb(u.size)})`:''}. Your songs, services and media stay.</span><button class="btn primary" data-act="appRestart">${IC.down} Update</button></div>`;
 }
 
 /* ---------- full backup: an .oholio file is a zip of data.json plus the media files ---------- */

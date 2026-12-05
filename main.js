@@ -119,6 +119,7 @@ function createMainWindow() {
   // Never navigate away from the app (for example when a file is dropped outside a drop zone).
   wc.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) { e.preventDefault(); openExternal(url); } });
   wc.on('will-prevent-unload', e => {
+    if (quittingForUpdate) { e.preventDefault(); return; }
     const choice = dialog.showMessageBoxSync(mainWin, { type: 'question', buttons: ['Close Oholio Present', 'Cancel'], defaultId: 1, cancelId: 1, title: 'Close Oholio Present?', message: 'Your output screens are open.', detail: 'Closing Oholio Present closes them too.' });
     if (choice === 0) e.preventDefault();
   });
@@ -150,47 +151,184 @@ ipcMain.handle('fill-output', (e, name) => {
 ipcMain.on('desk-info', e => { e.returnValue = { version: app.getVersion(), platform: process.platform, downloadPage: DOWNLOAD_PAGE }; });
 ipcMain.on('open-external', (e, url) => openExternal(url));
 
-/* ---------- updates ---------- */
-// Windows: downloads new versions in the background and installs them the next time the app opens.
-// Mac: an unsigned Mac app can't replace itself, so it shows a notice with a Download button instead.
-let updater = null, readyVersion = '', lastManual = false, lastErr = 0;
+/* ---------- updates ----------
+   New versions are published on GitHub (mjdesigns-dev/oholio-present › Releases). The app asks GitHub for the
+   newest release when it opens and every hour. Clicking Update downloads it with a progress bar and installs it
+   in place, then Oholio Present reopens on the new version. Nothing has to be reinstalled by hand.
+   Mac: the app isn't signed by Apple, so it can't use the usual macOS updater. It downloads the Mac zip, checks
+   it byte for byte against the release's checksum, unpacks it, and swaps it in for this copy once the app has
+   quit. A copy downloaded by the app itself isn't quarantined, so macOS opens it without asking again.
+   Windows: electron-updater downloads the new installer (checked against latest.yml) and runs it quietly.
+   (Same approach as Oholio Design.) */
+const { spawn } = require('child_process');
+const fsp = fs.promises;
+const UPDATE_API = process.env.OHOLIO_PRESENT_UPDATE_API || `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+const UA = { 'User-Agent': 'Oholio-Present' };
+let updateFound = null, updateBusy = false, quittingForUpdate = false, lastErr = 0;
 function sendUpdate(u) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('update', u); }
-function sendErr(manual) { if (Date.now() - lastErr < 3000) return; lastErr = Date.now(); sendUpdate({ state: 'error', manual }); }
-function newer(a, b) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+function newer(a, b) {
+  const x = String(a).split(/[.-]/).map(n => parseInt(n, 10) || 0), y = String(b).split(/[.-]/).map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+const appVersion = () => process.env.OHOLIO_PRESENT_TEST_VERSION || app.getVersion();
+function bundlePath() {
+  if (process.env.OHOLIO_PRESENT_TEST_BUNDLE) return process.env.OHOLIO_PRESENT_TEST_BUNDLE;
+  const m = app.getPath('exe').match(/^(.*?\.app)\/Contents\/MacOS\//);
+  return m ? m[1] : null;
+}
+function selfUpdate() {
+  if (process.platform === 'win32') return app.isPackaged ? { ok: true, win: true } : { ok: false, why: 'dev' };
+  if (!process.env.OHOLIO_PRESENT_TEST_BUNDLE && (!isMac || !app.isPackaged)) return { ok: false, why: 'dev' };
+  const b = bundlePath();
+  if (!b) return { ok: false, why: 'dev' };
+  if (/\/AppTranslocation\//.test(b) || b.startsWith('/Volumes/')) return { ok: false, why: 'not-installed' };
+  try { fs.accessSync(path.dirname(b), fs.constants.W_OK); fs.accessSync(b, fs.constants.W_OK); } catch (e) { return { ok: false, why: 'permission' }; }
+  return { ok: true, bundle: b };
+}
+const runTool = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { timeout: 300000, maxBuffer: 1 << 20 }, (err, out) => (err ? rej(err) : res(String(out)))));
+const CONN_ERR = /ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK|ERR_CONNECTION|fetch failed|network/i;
 async function checkForUpdates(manual) {
   manual = !!manual;
-  if (!app.isPackaged) { if (manual) sendUpdate({ state: 'none', manual }); return; }
-  if (isMac || process.platform === 'linux') {
-    try {
-      const r = await net.fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Oholio-Present' } });
-      if (r.status === 404) return sendUpdate({ state: 'none', manual });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const v = String((await r.json()).tag_name || '').replace(/^v/, '');
-      if (v && newer(v, app.getVersion())) sendUpdate({ state: 'available', version: v, url: DOWNLOAD_PAGE, manual });
-      else sendUpdate({ state: 'none', manual });
-    } catch (e) { sendErr(manual); }
-    return;
-  }
+  if (updateBusy) return;
+  if (!app.isPackaged && !process.env.OHOLIO_PRESENT_UPDATE_API) { if (manual) sendUpdate({ state: 'none', manual }); return; }
   try {
-    if (!updater) {
-      updater = require('electron-updater').autoUpdater;
-      updater.autoDownload = true;
-      updater.autoInstallOnAppQuit = true;
-      updater.on('update-available', i => sendUpdate({ state: 'downloading', version: i.version, manual: lastManual }));
-      updater.on('update-not-available', () => sendUpdate({ state: 'none', manual: lastManual }));
-      updater.on('update-downloaded', i => { readyVersion = i.version; sendUpdate({ state: 'ready', version: i.version, manual: lastManual }); });
-      updater.on('error', () => sendErr(lastManual));
+    const r = await net.fetch(UPDATE_API, { headers: { ...UA, Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20000) });
+    if (r.status === 404) return sendUpdate({ state: 'none', manual });
+    if (!r.ok) throw new Error('GitHub answered ' + r.status);
+    const j = await r.json();
+    const v = String(j.tag_name || '').replace(/^v/i, '');
+    if (!v || !newer(v, appVersion())) return sendUpdate({ state: 'none', manual });
+    const assets = Array.isArray(j.assets) ? j.assets : [];
+    const win = process.platform === 'win32';
+    const pkg = win ? assets.find(a => /\.exe$/i.test(a.name)) : assets.find(a => /\.zip$/i.test(a.name) && /mac/i.test(a.name)) || assets.find(a => /\.zip$/i.test(a.name));
+    const yml = assets.find(a => (win ? /^latest\.yml$/i : /^latest-mac\.yml$/i).test(a.name));
+    updateFound = { version: v, pkg: pkg ? pkg.browser_download_url : null, size: pkg ? pkg.size : 0, pkgName: pkg ? pkg.name : '', yml: yml ? yml.browser_download_url : null };
+    const can = selfUpdate(), has = !!updateFound.pkg && !!updateFound.yml;
+    sendUpdate({ state: 'available', version: v, size: updateFound.size, canInstall: can.ok && has, why: can.ok ? (has ? null : 'no-package') : can.why, url: DOWNLOAD_PAGE, manual });
+  } catch (e) {
+    if (!manual && Date.now() - lastErr < 3000) return;
+    lastErr = Date.now();
+    const m = String(e && e.message || e);
+    sendUpdate({ state: 'error', manual, error: CONN_ERR.test(m) || /Timeout|abort/i.test(m) ? 'Couldn’t reach GitHub to check for updates. Check that this computer is online.' : 'Couldn’t check for updates: ' + m });
+  }
+}
+// The release's own checksum for the download (electron-builder writes it into latest-mac.yml).
+async function expectedSha512(name) {
+  const r = await net.fetch(updateFound.yml, { headers: UA, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('The update’s checksum didn’t download (GitHub answered ' + r.status + ').');
+  const text = await r.text(), lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\s*-?\s*url:\s*(.+?)\s*$/);
+    if (m && m[1].replace(/^['"]|['"]$/g, '') === name) {
+      for (let k = i + 1; k < Math.min(lines.length, i + 4); k++) { const sm = lines[k].match(/^\s*sha512:\s*(\S+)/); if (sm) return sm[1]; }
     }
-    lastManual = manual;
-    if (readyVersion) return sendUpdate({ state: 'ready', version: readyVersion, manual });
-    await updater.checkForUpdates();
-  } catch (e) { sendErr(manual); }
+  }
+  const top = text.match(/^path:\s*(.+)$/m), sum = text.match(/^sha512:\s*(\S+)/m);
+  if (top && sum && top[1].trim() === name) return sum[1];
+  throw new Error('The update’s checksum is missing, so it wasn’t installed.');
+}
+const SWAP_SCRIPT = `#!/bin/bash
+# Oholio Present update: waits for the app to quit, swaps in the new version, opens it.
+PID="$1"; OLD="$2"; NEW="$3"; TMP="$4"
+for i in $(seq 1 300); do kill -0 "$PID" 2>/dev/null || break; sleep 0.2; done
+kill -0 "$PID" 2>/dev/null && kill "$PID" 2>/dev/null && sleep 1
+BAK="$OLD.previous-version"
+rm -rf "$BAK"
+if mv "$OLD" "$BAK"; then
+  if mv "$NEW" "$OLD" 2>/dev/null || ditto "$NEW" "$OLD"; then
+    rm -rf "$BAK"
+  else
+    rm -rf "$OLD"; mv "$BAK" "$OLD"
+  fi
+fi
+xattr -dr com.apple.quarantine "$OLD" 2>/dev/null
+[ -n "$OHOLIO_PRESENT_UPDATE_NO_OPEN" ] || open "$OLD"
+rm -rf "$TMP"
+`;
+function progress(m) { sendUpdate({ state: 'progress', version: updateFound && updateFound.version, ...m }); }
+function quitForUpdate(fn) {
+  quittingForUpdate = true;
+  setTimeout(() => {
+    for (const w of BrowserWindow.getAllWindows()) if (w !== mainWin && !w.isDestroyed()) w.destroy();
+    fn();
+  }, 600);
+}
+async function installUpdate() {
+  if (updateBusy) return;
+  if (!updateFound || !updateFound.pkg) { sendUpdate({ state: 'error', manual: true, error: 'There’s no update to install. Check for updates first.' }); return; }
+  const can = selfUpdate();
+  if (!can.ok) { sendUpdate({ state: 'available', version: updateFound.version, canInstall: false, why: can.why, url: DOWNLOAD_PAGE, manual: true }); return; }
+  updateBusy = true;
+  if (can.win) return installUpdateWindows();
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'oholio-present-update-'));
+  try {
+    const want = await expectedSha512(updateFound.pkgName);
+    const r = await net.fetch(updateFound.pkg, { headers: { ...UA, Accept: 'application/octet-stream' } });
+    if (!r.ok || !r.body) throw new Error('The download didn’t start (GitHub answered ' + r.status + ').');
+    const total = +r.headers.get('content-length') || updateFound.size || 0;
+    const zipPath = path.join(tmp, 'update.zip');
+    const fh = await fsp.open(zipPath, 'w');
+    const hash = crypto.createHash('sha512');
+    let got = 0, last = 0;
+    progress({ phase: 'download', got, total });
+    try {
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        hash.update(value); await fh.write(value); got += value.length;
+        if (Date.now() - last > 150) { last = Date.now(); progress({ phase: 'download', got, total }); }
+      }
+    } finally { await fh.close(); }
+    progress({ phase: 'download', got, total: total || got });
+    if (hash.digest('base64') !== want) throw new Error('The download didn’t match the release exactly, so it wasn’t installed. Try again.');
+    progress({ phase: 'install' });
+    const out = path.join(tmp, 'unpacked');
+    await fsp.mkdir(out);
+    if (process.env.OHOLIO_PRESENT_UPDATE_UNZIP) await runTool(process.env.OHOLIO_PRESENT_UPDATE_UNZIP, ['-q', zipPath, '-d', out]);
+    else await runTool('/usr/bin/ditto', ['-x', '-k', zipPath, out]);
+    const name = (await fsp.readdir(out)).find(n => n.endsWith('.app'));
+    if (!name) throw new Error('The download didn’t contain the app.');
+    const fresh = path.join(out, name);
+    if (isMac) {
+      const v = (await runTool('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(fresh, 'Contents', 'Info.plist')])).trim();
+      if (v !== updateFound.version) throw new Error(`The download is version ${v}, not ${updateFound.version}.`);
+      await runTool('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', fresh]).catch(() => {});
+    }
+    const script = path.join(tmp, 'swap.sh');
+    await fsp.writeFile(script, SWAP_SCRIPT, { mode: 0o755 });
+    spawn('/bin/bash', [script, String(process.pid), can.bundle, fresh, tmp], { detached: true, stdio: 'ignore' }).unref();
+    progress({ phase: 'restart' });
+    quitForUpdate(() => app.quit());
+  } catch (err) {
+    updateBusy = false;
+    fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+    const m = String(err && err.message || err);
+    sendUpdate({ state: 'error', manual: true, failed: true, version: updateFound.version, error: CONN_ERR.test(m) ? 'Couldn’t reach GitHub to download the update. Check that this computer is online.' : m });
+  }
+}
+async function installUpdateWindows() {
+  try {
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.removeAllListeners('download-progress');
+    autoUpdater.on('download-progress', p => progress({ phase: 'download', got: p.transferred || 0, total: p.total || 0 }));
+    const r = await autoUpdater.checkForUpdates();
+    if (!r || !r.updateInfo || !newer(r.updateInfo.version, appVersion())) throw new Error('There’s no newer version to install.');
+    progress({ phase: 'download', got: 0, total: updateFound.size || 0 });
+    await autoUpdater.downloadUpdate();
+    progress({ phase: 'restart' });
+    quitForUpdate(() => autoUpdater.quitAndInstall(true, true));
+  } catch (err) {
+    updateBusy = false;
+    const m = String(err && err.message || err);
+    sendUpdate({ state: 'error', manual: true, failed: true, version: updateFound && updateFound.version, error: CONN_ERR.test(m) ? 'Couldn’t reach GitHub to download the update. Check that this computer is online.' : m });
+  }
 }
 ipcMain.on('check-updates', (e, manual) => checkForUpdates(manual));
-ipcMain.on('install-update', () => {
-  if (updater && readyVersion) setImmediate(() => updater.quitAndInstall(true, true));
-  else { app.relaunch(); app.quit(); }
-});
+ipcMain.on('install-update', () => installUpdate());
 
 /* ---------- phone remote ----------
    A small web server on the church network. A phone on the same Wi-Fi opens it (usually by scanning
