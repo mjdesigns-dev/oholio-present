@@ -446,8 +446,9 @@ function remoteHandler(req, res) {
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
     return fs.readFile(path.join(APP_DIR, 'remote.html'), (err, buf) => err ? send(500, 'Missing remote page') : send(200, buf, 'text/html; charset=utf-8'));
   }
-  if (req.method === 'GET' && url.pathname === '/icon.png') {
-    return fs.readFile(path.join(APP_DIR, 'remote-icon.png'), (err, buf) => err ? send(404, '') : send(200, buf, 'image/png'));
+  if (req.method === 'GET' && (url.pathname === '/icon.png' || url.pathname === '/touch-icon.png')) {
+    const file = url.pathname === '/touch-icon.png' ? 'remote-touch.png' : 'remote-icon.png';
+    return fs.readFile(path.join(APP_DIR, file), (err, buf) => err ? send(404, '') : send(200, buf, 'image/png'));
   }
   // everything below needs the code
   if (tooManyFails(ip)) return send(429, 'Too many wrong codes. Wait a minute and try again.');
